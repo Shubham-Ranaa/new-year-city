@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clamp, clampBoat, distance2D, isWalkable, moveCircle, nearestSpot, pointInCollider } from '../../src/worldMath.js';
+import { clamp, clampBoat, distance2D, isWalkable, moveCircle, nearestSpot, pointInCollider, worldToMap } from '../../src/worldMath.js';
 
 describe('deterministic island geometry', () => {
   it('clamps numeric input and accepts only real geometric input', () => {
@@ -27,6 +27,22 @@ describe('deterministic island geometry', () => {
   it('bounds a circular route without losing the current coordinates', () => {
     expect(clampBoat({ x: 5, z: 110 })).toEqual({ x: 5, z: 110 });
     expect(clampBoat({ x: 5, z: 160 })).toEqual({ x: 5, z: 142 });
+  });
+  it('projects live world positions into the minimap percentages', () => {
+    expect(worldToMap({ x: 0, z: 8 })).toEqual({ x: 50, y: 50 });
+    expect(worldToMap({ x: -999, z: 999 })).toEqual({ x: 2, y: 98 });
+    expect(worldToMap({ x: NaN, z: undefined })).toEqual({ x: 50, y: 100 / 216 * 100 });
+    const tower = worldToMap({ x: 0, z: -7 });
+    const dance = worldToMap({ x: 15, z: 6 });
+    const balloon = worldToMap({ x: -34, z: 16 });
+    const bench = worldToMap({ x: -14, z: 86 });
+    const boat = worldToMap({ x: 4.3, z: 100 });
+    for (const point of [tower, dance, balloon, bench, boat]) {
+      expect(point.x).toBeGreaterThanOrEqual(2);expect(point.x).toBeLessThanOrEqual(98);
+      expect(point.y).toBeGreaterThanOrEqual(2);expect(point.y).toBeLessThanOrEqual(98);
+    }
+    expect(balloon.x).toBeLessThan(tower.x);expect(tower.x).toBeLessThan(dance.x);
+    expect(tower.y).toBeLessThan(dance.y);expect(bench.y).toBeLessThan(boat.y);
   });
 });
 

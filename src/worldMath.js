@@ -2,6 +2,19 @@ export function clamp(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, Number.isFinite(value) ? value : minimum));
 }
 
+// Shared minimap projection: world metres -> percentages inside the map canvas.
+export const MAP_BOUNDS = Object.freeze({ minX: -110, maxX: 110, minZ: -100, maxZ: 116 });
+export function worldToMap(position, bounds = MAP_BOUNDS) {
+  const width = (bounds.maxX - bounds.minX) || 1;
+  const depth = (bounds.maxZ - bounds.minZ) || 1;
+  const x = Number.isFinite(position?.x) ? position.x : 0;
+  const z = Number.isFinite(position?.z) ? position.z : 0;
+  return {
+    x: clamp((x - bounds.minX) / width * 100, 2, 98),
+    y: clamp((z - bounds.minZ) / depth * 100, 2, 98),
+  };
+}
+
 export function distance2D(a, b) {
   return Math.hypot(a.x - b.x, a.z - b.z);
 }

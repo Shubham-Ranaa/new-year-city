@@ -104,6 +104,18 @@ npm run test:e2e
 
 Tests cover pure world geometry, actual clock/letter/balloon/boat timing helpers, corrupt save recovery, local IndexedDB persistence and real browser entry/roam/camera/midnight checks. Photo position, orientation, animation settling and camera framing are asserted separately: a nonzero clip/photo count alone is not treated as visual validation.
 
+### Procedural HDRI sky and image-based lighting (IBL)
+
+`src/environment.js` drives both the visible sky and all PBR reflections from one analytic sunset shader — no large external HDR download:
+
+- **Shared sky shader:** sunset-to-zenith gradient, warm horizon band around the sun, wide + tight sun halo, and a four-octave value-noise **sunset cloud layer** (warm orange near the sun, dusky pink/purple away, fading toward midnight). The visible dome and the baked environment use the same GLSL.
+- **PMREM environment probe:** at startup the same sky (plus a hot HDR sun core `ENV_MAP` term and a ground-bounce lower hemisphere) is rendered through `THREE.PMREMGenerator.fromScene()` into a prefiltered CubeUV environment map (`96³` low / `128³` high cube face budget) assigned to `scene.environment`. Every `MeshStandardMaterial` — island props, gold/metal trims, lamp posts, boat rails, and the skinned Rocketbox characters — now gets sky-tinted ambient irradiance and roughness-aware reflections.
+- **Light balance:** hemisphere fill is reduced because the probe now supplies ambient light; the directional key still casts the long soft shadows. **IBL intensity** stays on at every time of day (`environmentIntensity(night) = 0.62 + (1 - night) × 0.62` → ~0.97 at dusk, ~0.66 at midnight).
+- **Water sky reflection:** the ocean shader adds a Fresnel-weighted reflection of the same sunset sky palette plus a soft sun glint, so the sea visibly mirrors the sky.
+- If WebGL2/PMREM is unavailable the probe is skipped and hemisphere lighting carries the scene (no crash).
+
+`window.__island.getState().ibl` reports `{ enabled, source, size, intensity, night, prefiltered }`. Verify with `node scripts/verify-ibl.mjs` while the server is running: it captures desktop low/high + mobile screenshots, a tilted sky-facing shot, and pixel-diffs them against the pre-IBL AO screenshots.
+
 ### Ambient occlusion and soft shadows
 
 Grounding and depth cues are always on for both mobile and desktop:

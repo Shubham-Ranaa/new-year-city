@@ -1,5 +1,4 @@
 /* Small-screen controls and the final accessibility/cohesion pass. */
-.map-pin { min-width:36px; min-height:36px; }
 .icon-button { touch-action:manipulation; }
 .joystick { touch-action:none; user-select:none; -webkit-user-select:none; }
 #joystick-knob { pointer-events:none; }

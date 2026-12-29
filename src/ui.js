@@ -1,12 +1,13 @@
-import { CONTENT } from './content.js';
-import { clamp } from './worldMath.js';
+import { CONTENT, SPOTS } from './content.js';
+import { clamp, worldToMap } from './worldMath.js';
 import { ACTIVITY_COPY } from './localization.js';
 import { applyPersonalization } from './personalization.js';
+import { REACTIONS, REACTION_ORDER, reactionLabel } from './reactions.js';
 
 const text=(node,value)=>{if(node)node.textContent=value;};
 const LABELS={
-  hi:{settings:'Hamari pasand',help:'Thodi si madad',settingsDone:'Island par wapas',closePhoto:'Hamare paas wapas',framing:'Framing chhupao',gallery:'Hamari yaadein',galleryEmpty:'Abhi photos nahi. Ek pyaara sa ginte hue pal ka intezaar hai.',preview:'Hamari midnight dekhein ✦',replay:'Intro phir se dekhein',reset:'Meri duniya reset karein',music:'Music',sounds:'Chhoti awaazein',sensitivity:'Camera sensitivity',joystick:'Joystick size',details:'Graphics quality',language:'Language',mute:'Saari awaazein band karein',gentle:'Movement aur effects dheere rakhein',character:'Character badlein',guides:[['Chalo, ghoomte hain','Left joystick / WASD se chalo. Doosri taraf drag karke camera ghoomao.'],['Har pal mein saath','Glowing spot ke paas jao ya island map se ek jagah chuno.'],['Is pal ko sambhalo','C / Capture se camera kholo. Photos sirf is device par rahengi.'],['Apni nazariyon se dekho','V / POV view badalta hai. Settings mein Boy aur Girl switch karen.'],['Balloon udao','Aage–peeche aur left–right ke liye WASD / arrows; upar–neeche ke liye R / Q. Ya screen ke chhe buttons hold karo.']]},
-  en:{settings:'Make it yours',help:'A little help',settingsDone:'Back to our island',closePhoto:'Back to us',framing:'Hide framing',gallery:'Our memories',galleryEmpty:'No photos yet. Somewhere out there, a lovely little moment is waiting.',preview:'Preview our midnight ✦',replay:'Replay our intro',reset:'Reset my little world',music:'Music',sounds:'Little sounds',sensitivity:'Look sensitivity',joystick:'Joystick size',details:'Little details',language:'Language',mute:'Mute all sound',gentle:'Keep movement & effects gentle',character:'Play as',guides:[['Take a wander','Left joystick / WASD. Drag the other side to look around.'],['Do it together','Walk near a glowing spot or choose a place on the island map.'],['Keep the moment','C / Capture opens your camera. Photos stay on this device.'],['See through each other’s eyes','V / POV changes your view. Switch Boy or Girl in Settings.'],['Fly the balloon','Hold WASD / arrows for forward–back and left–right; R rises and Q lowers. Or hold the six on-screen flight buttons.']]},
+  hi:{settings:'Hamari pasand',help:'Thodi si madad',settingsDone:'Island par wapas',closePhoto:'Hamare paas wapas',framing:'Framing chhupao',gallery:'Hamari yaadein',galleryEmpty:'Abhi photos nahi. Ek pyaara sa ginte hue pal ka intezaar hai.',preview:'Hamari midnight dekhein ✦',replay:'Intro phir se dekhein',reset:'Meri duniya reset karein',music:'Music',sounds:'Chhoti awaazein',sensitivity:'Camera sensitivity',joystick:'Joystick size',details:'Graphics quality',language:'Language',map:'Island ka naksha',mute:'Saari awaazein band karein',gentle:'Movement aur effects dheere rakhein',character:'Character badlein',guides:[['Chalo, ghoomte hain','Left joystick / WASD se chalo. Doosri taraf drag karke camera ghoomao.'],['Har pal mein saath','Glowing spot ke paas jao ya island map se ek jagah chuno.'],['Is pal ko sambhalo','C / Capture se camera kholo. Photos sirf is device par rahengi.'],['Apni nazariyon se dekho','V / POV view badalta hai. Settings mein Boy aur Girl switch karen.'],['Balloon udao','Aage–peeche aur left–right ke liye WASD / arrows; upar–neeche ke liye R / Q. Ya screen ke chhe buttons hold karo.']]},
+  en:{settings:'Make it yours',help:'A little help',settingsDone:'Back to our island',closePhoto:'Back to us',framing:'Hide framing',gallery:'Our memories',galleryEmpty:'No photos yet. Somewhere out there, a lovely little moment is waiting.',preview:'Preview our midnight ✦',replay:'Replay our intro',reset:'Reset my little world',music:'Music',sounds:'Little sounds',sensitivity:'Look sensitivity',joystick:'Joystick size',details:'Little details',language:'Language',map:'Island map',mute:'Mute all sound',gentle:'Keep movement & effects gentle',character:'Play as',guides:[['Take a wander','Left joystick / WASD. Drag the other side to look around.'],['Do it together','Walk near a glowing spot or choose a place on the island map.'],['Keep the moment','C / Capture opens your camera. Photos stay on this device.'],['See through each other’s eyes','V / POV changes your view. Switch Boy or Girl in Settings.'],['Fly the balloon','Hold WASD / arrows for forward–back and left–right; R rises and Q lowers. Or hold the six on-screen flight buttons.']]},
 };
 const PLACES={hi:{boat:'Harbour',bench:'Hamara letter',balloon:'Balloon',dance:'Dance',tower:'Clocktower'},en:{boat:'Harbour',bench:'Our letter',balloon:'Balloon',dance:'Dance',tower:'Clocktower'}};
 const PHRASES={hi:{boat:'A little harbour moment. Just for us.',balloon:'Duniya neeche. Bas hum dono upar.',dance:'Sirf ye gaana. Sirf hum.'},en:{boat:'A little harbour moment. Just for us.',balloon:'A sky-high moment. Just for us.',dance:'Just this song. Just us.'}};
@@ -16,14 +17,15 @@ const FLIGHT_IDS={forward:'balloon-forward',back:'balloon-back',left:'balloon-le
 
 export class UI {
   constructor(){
-    this.root=document;this.listeners=[];this.toastTimer=null;this.progress=0;this.canResume=false;this.names=CONTENT;
+    this.root=document;this.listeners=[];this.toastTimer=null;this.reactionTimer=null;this.progress=0;this.canResume=false;this.names=CONTENT;
     this.screens=['boot-screen','welcome-screen','trailer-screen','character-screen'];this.$=(id)=>document.getElementById(id);
+    this.layoutMapPins();
   }
   on(id,event,handler){const el=this.$(id);if(!el)throw new Error(`Missing UI element #${id}`);el.addEventListener(event,handler);this.listeners.push(()=>el.removeEventListener(event,handler));return el;}
   setScreen(screen='roam'){
     this.screens.forEach((id)=>{this.$(id).hidden=true;});
     if(['loading','welcome','trailer','character'].includes(screen))this.$(`${screen==='loading'?'boot':screen}-screen`).hidden=false;
-    this.$('hud').hidden=!['roam','activity','photo'].includes(screen);this.currentScreen=screen;document.body.dataset.screen=screen;
+    this.$('hud').hidden=!['roam','activity','photo'].includes(screen);const dock=this.$('reaction-dock');if(dock)dock.hidden=screen!=='roam';this.currentScreen=screen;document.body.dataset.screen=screen;
   }
   setProgress(amount,value){this.progress=clamp(amount,0,1);const bar=this.$('loading-progress');bar.setAttribute('aria-valuenow',Math.round(this.progress*100));bar.querySelector('span').style.width=`${this.progress*100}%`;if(value)text(this.$('loading-status'),value);}
   ready(canResume=false){this.canResume=canResume;this.$('start-button').disabled=false;this.setProgress(1,document.documentElement.lang==='en'?'Our little island is ready.':'Hamara chhota sa island taiyaar hai.');this.applyLanguage(this.language||document.documentElement.lang);}
@@ -33,10 +35,24 @@ export class UI {
     if(spot){const hi=this.language==='hi';text(this.$('interact-label'),hi?{clock:'Midnight dekhein',dance:'Saath dance karein',boat:'Boat par chalein',bench:'Baithkar letter padhein',balloon:'Balloon mein chalein'}[spot.action]??spot.prompt:spot.prompt);text(this.$('interact-place'),spot.label);}
   }
   setLocation(value){if(value!==this.location){this.location=value;text(this.$('location-label'),value);}}
-  map(position){const x=clamp(50+position.x/185*80,6,94),y=clamp(47+position.z/200*75,5,98);this.$('map-player').style.left=`${x}%`;this.$('map-player').style.top=`${y}%`;}
+  layoutMapPins(){
+    for(const button of this.root.querySelectorAll('.map-pin[data-travel]')){
+      const spot=SPOTS[button.dataset.travel];if(!spot)continue;
+      const point=worldToMap(spot);button.style.setProperty('--map-x',`${point.x}%`);button.style.setProperty('--map-y',`${point.y}%`);
+    }
+  }
+  map(positions,activeId){
+    if(!positions)return;
+    for(const id of ['boy','girl']){
+      const point=positions[id];if(!point)continue;
+      const marker=this.$(`map-${id}`);if(!marker)continue;
+      const {x,y}=worldToMap(point);marker.style.left=`${x}%`;marker.style.top=`${y}%`;marker.classList.toggle('is-active',id===activeId);
+    }
+    for(const item of this.root.querySelectorAll('.map-legend__item'))item.classList.toggle('is-active',item.dataset.character===activeId);
+  }
   applyLanguage(language='hi'){
     const lang=language==='en'?'en':'hi';this.language=lang;document.documentElement.lang=lang;document.body.dataset.language=lang;
-    const dict=LABELS[lang];text(this.$('settings-title'),dict.settings);text(this.$('help-title'),dict.help);text(this.$('settings-done'),`${dict.settingsDone} ↗`);text(this.$('letter-close'),lang==='hi'?'Hamari shaam par wapas →':'Back to our sunset →');text(this.$('letter-reveal'),lang==='hi'?'Poora letter padhein ↗':'Read it all ↗');text(this.$('finale-return'),lang==='hi'?'Hamare island par wapas ↗':'Back to our island ↗');
+    const dict=LABELS[lang];text(this.$('map-title'),dict.map);text(this.$('settings-title'),dict.settings);text(this.$('help-title'),dict.help);text(this.$('settings-done'),`${dict.settingsDone} ↗`);text(this.$('letter-close'),lang==='hi'?'Hamari shaam par wapas →':'Back to our sunset →');text(this.$('letter-reveal'),lang==='hi'?'Poora letter padhein ↗':'Read it all ↗');text(this.$('finale-return'),lang==='hi'?'Hamare island par wapas ↗':'Back to our island ↗');
     text(this.$('close-photo'),`${dict.closePhoto} ×`);text(this.$('midnight-preview'),dict.preview);text(this.$('replay-trailer'),dict.replay);text(this.$('reset-save'),dict.reset);
     text(this.$('gallery-empty'),dict.galleryEmpty);text(this.$('gallery-dialog')?.querySelector('h2'),dict.gallery);text(this.$('finale-photos'),dict.gallery);
     text(this.$('start-button'),lang==='hi'?(this.canResume?'Hamari kahani aage badhaayein →':'Hamari kahani shuru karein ↗'):(this.canResume?'Continue our story →':'Begin our story ↗'));
@@ -49,7 +65,16 @@ export class UI {
     for(const [id,key]of[['music-volume','music'],['effects-volume','sounds'],['camera-sensitivity','sensitivity'],['joystick-size','joystick'],['graphics-quality','details'],['language','language']]){const label=this.root.querySelector(`label[for="${id}"]`);const node=[...label.childNodes].find((n)=>n.nodeType===3);if(node)node.textContent=`${dict[key]} `;}
     const characterLabel=this.root.querySelector('label[for="character-select"]');const characterText=[...characterLabel.childNodes].find((n)=>n.nodeType===3);if(characterText)characterText.textContent=`${dict.character} `;const select=this.$('character-select');select.options[0].text=this.names.girlfriend;select.options[1].text='Boy';text(this.root.querySelector('label[for="mute-toggle"] span'),dict.mute);text(this.root.querySelector('label[for="reduced-motion"] span'),dict.gentle);const cleanLabel=this.root.querySelector('.photo-clean-toggle');if(cleanLabel.lastChild?.nodeType===3)cleanLabel.lastChild.textContent=` ${dict.framing}`;
     text(this.$('explore-tip'),lang==='hi'?'Chalo, thoda saath ghoomte hain.':'Let’s wander into our next little memory.');
-    for(const button of this.root.querySelectorAll('[data-travel]')){const place=button.dataset.travel;button.textContent=PLACES[lang][place]??place;button.ariaLabel=`${lang==='hi'?'Hamari jagah':'Visit'} ${PLACES[lang][place]}`;}
+    for(const button of this.root.querySelectorAll('[data-travel]')){
+      const place=button.dataset.travel;const label=PLACES[lang][place]??place;const visit=`${lang==='hi'?'Hamari jagah':'Visit'} ${label}`;
+      if(button.classList.contains('map-pin'))button.dataset.label=label;else button.textContent=label;
+      button.ariaLabel=visit;
+    }
+    const girlName=this.names?.girlfriend??CONTENT.girlfriend;
+    text(this.$('map-girl-label'),girlName);text(this.$('map-boy-label'),'Boy');
+    const girlMarker=this.$('map-girl');if(girlMarker)girlMarker.ariaLabel=lang==='hi'?`${girlName} ki live location`:`${girlName}'s live location`;
+    const boyMarker=this.$('map-boy');if(boyMarker)boyMarker.ariaLabel=lang==='hi'?'Boy ki live location':"Boy's live location";
+    this.applyReactionCopy(lang,girlName);
     this.$('camera-button').disabled=this.mode==='photo'||Boolean(this.currentActivity);this.$('pov-button').disabled=this.$('camera-button').disabled;this.$('jump-button').disabled=this.$('camera-button').disabled;
     for(const [mode,textLabel]of[['roam',this.names.tagline],['photo',lang==='hi'?'Is pal ko hamesha ke liye':'Stay in this little moment.']])this.setLocation(textLabel);
     applyPersonalization(this.root,this,this.names);
@@ -71,6 +96,43 @@ export class UI {
   finishLetter(signOff,signature){this.$('letter-signature').hidden=false;text(this.$('letter-signature').querySelector('span'),signOff);text(this.$('letter-signature').querySelector('strong'),signature);}
   travel(show){if(show){this.$('travel-overlay').hidden=false;this.$('travel-overlay').style.animation='none';void this.$('travel-overlay').offsetWidth;this.$('travel-overlay').style.animation='';}else this.$('travel-overlay').hidden=true;}
   confirm(message){return window.confirm(message);}
-  dispose(){this.listeners.forEach((off)=>off());clearTimeout(this.toastTimer);}
+  reactionName(id){if(id==='girl')return this.names?.girlfriend??CONTENT.girlfriend;if(id==='boy'){const sender=this.names?.sender??'Shubham';return sender.charAt(0).toUpperCase()+sender.slice(1);}return '';}
+  applyReactionCopy(lang,girlName=this.names?.girlfriend??CONTENT.girlfriend){
+    const hi=lang==='hi';const dock=this.$('reaction-dock');if(!dock)return;
+    dock.ariaLabel=hi?'Live reactions — dono ek dusre ko bhejein':'Live reactions — send to each other';
+    text(this.$('reaction-title'),hi?'Live reactions':'Live reactions');
+    for(const [index,id] of REACTION_ORDER.entries()){
+      const button=this.$(`reaction-${id}`);if(!button)continue;const label=reactionLabel(id,lang);
+      text(button.querySelector('[data-reaction-label]'),label);
+      button.ariaLabel=hi?`${label} bhejein (${index+1})`:`Send ${label.toLowerCase()} (${index+1})`;
+      button.title=hi?`${label} · ${index+1}`:`${label} · ${index+1}`;
+    }
+    const boyRaw=this.names?.sender??'Shubham';const boyName=boyRaw.charAt(0).toUpperCase()+boyRaw.slice(1);
+    this.reactionCopy={hi,girlName,boyName};
+  }
+  reactionEvent(event){
+    if(!event||!event.kind)return;const spec=REACTIONS[event.kind];if(!spec)return;
+    const hi=this.reactionCopy?.hi??this.language==='hi';const girlName=this.reactionCopy?.girlName??this.names?.girlfriend??CONTENT.girlfriend;const boyName=this.reactionCopy?.boyName??this.reactionName('boy');
+    const name=(id)=>id==='girl'?girlName:id==='boy'?boyName:'';
+    const label=reactionLabel(event.kind,hi?'hi':'en');const glyph=event.glyph??spec.glyph;
+    const sender=name(event.senderId);const recipient=name(event.recipientId);
+    let copy='';
+    if(event.phase==='send')copy=hi?`${sender} → ${recipient} · ${label} ${glyph}`:`${sender} → ${recipient} · ${label} ${glyph}`;
+    else if(event.phase==='reply')copy=hi?`${recipient} ne live jawab diya · ${glyph} ${label}`:`${recipient} replied live · ${glyph} ${label}`;
+    else if(event.phase==='return')copy=hi?`${sender} ne wapas bheja · ${glyph} ${label}`:`${sender} sent it back · ${glyph} ${label}`;
+    else{copy='';}
+    this.root.querySelectorAll('.reaction-button.is-live').forEach((button)=>button.classList.remove('is-live'));
+    if(event.phase!=='settle')this.$(`reaction-${event.kind}`)?.classList.add('is-live');
+    const status=this.$('reaction-status');if(!status)return;
+    if(!copy){status.hidden=true;status.classList.remove('is-live');status.textContent='';return;}
+    status.hidden=false;status.textContent=copy;status.classList.add('is-live');
+    clearTimeout(this.reactionTimer);this.reactionTimer=setTimeout(()=>this.clearReactionStatus(),event.phase==='return'?760:1600);
+  }
+  clearReactionStatus(){
+    clearTimeout(this.reactionTimer);this.reactionTimer=null;
+    const status=this.$('reaction-status');if(status){status.hidden=true;status.classList.remove('is-live');status.textContent='';}
+    this.root.querySelectorAll('.reaction-button.is-live').forEach((button)=>button.classList.remove('is-live'));
+  }
+  dispose(){this.listeners.forEach((off)=>off());clearTimeout(this.toastTimer);clearTimeout(this.reactionTimer);}
   activityCaption(kind){return (PHRASES[this.language]??PHRASES.en)[kind]??'A little moment. Just for us.';}
 }

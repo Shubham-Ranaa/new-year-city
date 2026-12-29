@@ -25,10 +25,10 @@ export class Controls {
   isEditable(event){return event.target instanceof HTMLElement&&(event.target.isContentEditable||['INPUT','SELECT','TEXTAREA'].includes(event.target.tagName)||(event.target.tagName==='BUTTON'&&['Space','Enter'].includes(event.code)));}
   keyDown(event){
     if(this.isEditable(event)||event.ctrlKey||event.metaKey||event.altKey)return;
-    if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyE','KeyC','KeyV'].includes(event.code)&&this.context!=='menu')event.preventDefault();
+    if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyE','KeyC','KeyV','Digit1','Digit2','Digit3','Digit4'].includes(event.code)&&this.context!=='menu')event.preventDefault();
     if(event.repeat)return;
     this.keys.add(event.code);
-    const mapping={KeyE:'action',Space:'jump',KeyC:'camera',KeyV:'pov'};
+    const mapping={KeyE:'action',Space:'jump',KeyC:'camera',KeyV:'pov',Digit1:'react1',Digit2:'react2',Digit3:'react3',Digit4:'react4'};
     if(mapping[event.code]&&this.context!=='menu')this.pressed.add(mapping[event.code]);
   }
   press(action){this.pressed.add(action);}

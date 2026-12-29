@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 import { createPostFX } from './postfx.js';
+import {
+  SKY_SUN_DIRECTION,
+  ENVIRONMENT_NIGHT,
+  createSkyMaterial,
+  createSkyEnvironment,
+  environmentIntensity,
+  environmentSize,
+} from './environment.js';
 
 export const SHADOW_PROFILES = Object.freeze({
   low: Object.freeze({ mapSize: 1024 }),
@@ -10,28 +18,10 @@ export function shadowProfile(quality = 'low') {
   return { ...SHADOW_PROFILES[quality === 'high' ? 'high' : 'low'] };
 }
 
-const skyVertex = `
-  varying float vHeight;
-  void main(){ vHeight = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }
-`;
-const skyFragment = `
-  varying float vHeight;
-  uniform float uNight;
-  void main(){
-    vec3 sunset = mix(vec3(0.74,0.35,0.26),vec3(0.19,0.29,0.43),uNight);
-    vec3 zenith = mix(vec3(0.12,0.26,0.39),vec3(0.018,0.045,0.105),uNight);
-    float h = smoothstep(-0.04,0.57,vHeight);
-    vec3 color = mix(sunset,zenith,h);
-    float horizon = exp(-abs(vHeight)*13.0)*(1.0-uNight)*0.14;
-    // The sky palette is authored in display-referred terms; linearise before
-    // writing to the HDR target so OutputPass tone mapping keeps the same look.
-    gl_FragColor=vec4(pow(clamp(color+vec3(1.0,0.51,0.23)*horizon,0.0,1.0),vec3(2.2)),1.0);
-  }
-`;
-
 const waterVertex = `
   uniform float uTime;
   varying vec2 vWorld;
+  varying vec3 vWorldPos;
   varying float vRipple;
   varying float vDepth;
   void main(){
@@ -40,7 +30,7 @@ const waterVertex = `
     p.z=wave;
     vec4 world=modelMatrix*vec4(p,1.0);
     vec4 mv=viewMatrix*world;
-    vWorld=world.xz; vRipple=wave; vDepth=-mv.z;
+    vWorld=world.xz; vWorldPos=world.xyz; vRipple=wave; vDepth=-mv.z;
     gl_Position=projectionMatrix*mv;
   }
 `;
@@ -48,7 +38,9 @@ const waterFragment = `
   uniform float uTime;
   uniform float uNight;
   uniform vec3 uFog;
+  uniform vec3 uSunDir;
   varying vec2 vWorld;
+  varying vec3 vWorldPos;
   varying float vRipple;
   varying float vDepth;
   void main(){
@@ -64,6 +56,23 @@ const waterFragment = `
     float shore=length(delta)+sin(angle*9.0)*1.4+sin(angle*5.0)*2.0-106.0;
     float foam=(1.0-smoothstep(0.0,1.45,abs(shore)))*0.11;
     color+=vec3(0.61,0.72,0.73)*foam;
+
+    // Image-based sky reflection: Fresnel-weighted reflection of the procedural
+    // sunset/cloud palette plus a soft sun glint, so the ocean mirrors the sky.
+    vec3 waterN=normalize(vec3(
+      sin(vWorld.x*0.5+uTime*0.9)*0.05+sin(vWorld.x*0.12+uTime*0.5)*0.09,
+      1.0,
+      cos(vWorld.y*0.42-uTime*0.8)*0.05));
+    vec3 viewDir=normalize(cameraPosition-vWorldPos);
+    vec3 reflDir=reflect(-viewDir,waterN);
+    vec3 zenithSky=mix(vec3(0.095,0.225,0.385),vec3(0.012,0.032,0.086),uNight);
+    vec3 horizonSky=mix(vec3(0.82,0.39,0.26),vec3(0.15,0.23,0.37),uNight);
+    vec3 skyRef=mix(horizonSky,zenithSky,smoothstep(0.0,0.55,reflDir.y));
+    float sunAlign=max(dot(reflDir,uSunDir),0.0);
+    skyRef+=vec3(1.0,0.62,0.34)*(pow(sunAlign,32.0)*1.5+pow(sunAlign,4.0)*0.16)*(1.0-uNight*0.55);
+    float fresnel=0.035+0.84*pow(1.0-clamp(dot(viewDir,waterN),0.0,1.0),4.5);
+    color=mix(color,skyRef,clamp(fresnel,0.0,0.82));
+
     float fog=1.0-exp(-vDepth*0.0012);
     color=mix(color,uFog,clamp(fog,0.0,0.97));
     // Match the display-referred water palette after OutputPass tone mapping.
@@ -87,7 +96,24 @@ export function createScene(container, settings) {
   container.replaceChildren(renderer.domElement);
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  const hemisphere = new THREE.HemisphereLight('#abc9dc', '#6e6652', 1.4);
+  // Procedural HDRI environment: bake the sunset sky + clouds + sun halo into a
+  // PMREM probe. Every PBR material (island + characters) uses it for ambient
+  // irradiance and reflections; the visible sky dome below shares its shader.
+  const environment = createSkyEnvironment(renderer, { size: environmentSize(settings.quality) });
+  if (environment) {
+    scene.environment = environment.texture;
+    scene.environmentIntensity = environmentIntensity(ENVIRONMENT_NIGHT);
+  }
+  const ibl = {
+    enabled: Boolean(environment),
+    source: environment ? 'procedural-sky-pmrem' : 'none',
+    size: environment?.size ?? 0,
+    intensity: scene.environmentIntensity ?? 0,
+    night: ENVIRONMENT_NIGHT,
+    prefiltered: true,
+  };
+
+  const hemisphere = new THREE.HemisphereLight('#abc9dc', '#6e6652', 0.85);
   scene.add(hemisphere);
   const sun = new THREE.DirectionalLight('#ffd3a4', 3.2);
   // Sun comes from the low sunset disk behind the town (north-west), so long
@@ -107,11 +133,8 @@ export function createScene(container, settings) {
   rim.position.set(60, 30, -70);
   scene.add(rim);
 
-  const skyMaterial = new THREE.ShaderMaterial({
-    uniforms: { uNight: { value: 0.44 } }, vertexShader: skyVertex, fragmentShader: skyFragment,
-    side: THREE.BackSide, depthWrite: false, fog: false,
-  });
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(650, 32, 20), skyMaterial);
+  const skyMaterial = createSkyMaterial({ night: ENVIRONMENT_NIGHT });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(650, 48, 24), skyMaterial);
   scene.add(sky);
   const sunDisk = new THREE.Mesh(new THREE.SphereGeometry(10, 20, 16), new THREE.MeshBasicMaterial({ color: '#ffd2a2', transparent: true, opacity: 0.82, fog: false }));
   sunDisk.position.set(-165, 27, -220);
@@ -131,7 +154,10 @@ export function createScene(container, settings) {
   scene.add(stars);
 
   const waterMaterial = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uNight: { value: 0.44 }, uFog: { value: new THREE.Color('#66727e') } },
+    uniforms: {
+      uTime: { value: 0 }, uNight: { value: ENVIRONMENT_NIGHT }, uFog: { value: new THREE.Color('#66727e') },
+      uSunDir: { value: SKY_SUN_DIRECTION },
+    },
     vertexShader: waterVertex, fragmentShader: waterFragment, transparent: false,
   });
   const water = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600, 140, 140), waterMaterial);
@@ -139,7 +165,7 @@ export function createScene(container, settings) {
   water.position.y = -0.6;
   scene.add(water);
 
-  let night = 0.44;
+  let night = ENVIRONMENT_NIGHT;
   const fogDay = new THREE.Color('#66727e');
   const fogNight = new THREE.Color('#172d48');
   const sunDay = new THREE.Color('#ffd3a4');
@@ -188,7 +214,7 @@ export function createScene(container, settings) {
   const renderStats = { sceneCalls: 0, sceneTriangles: 0, scenePoints: 0, sceneLines: 0, totalCalls: 0, totalTriangles: 0, postCalls: 0, postTriangles: 0 };
   const postfx = post ? post.diagnostics() : { enabled: false, reason: 'hdr-unsupported', passes: 0 };
   const engine = {
-    scene, camera, renderer, resize, applyQuality, renderStats, postfx, shadows,
+    scene, camera, renderer, resize, applyQuality, renderStats, postfx, shadows, ibl,
     render(deltaTime = 0) {
       if (post) {
         Object.assign(renderStats, post.render(deltaTime));
@@ -211,15 +237,21 @@ export function createScene(container, settings) {
       sunDisk.material.opacity = Math.max(0.03, (1 - night) * 1.15);
       stars.material.opacity = 0.2 + night * 0.65;
       sun.color.copy(sunDay).lerp(sunNight, night);
-      // Strong directional key vs. ambient fill so cast shadows read clearly
-      // instead of being washed out by hemisphere light.
+      // Strong directional key; the baked IBL probe now provides most ambient
+      // light, so hemisphere fill is reduced to keep shadows/contact readable.
       sun.intensity = 4.4 - night * 1.9;
-      hemisphere.intensity = 0.95 - night * 0.15;
+      hemisphere.intensity = 0.42 - night * 0.12;
+      if (environment) {
+        const intensity = environmentIntensity(night);
+        scene.environmentIntensity = intensity;
+        ibl.intensity = intensity;
+        ibl.night = night;
+      }
       scene.fog.color.copy(fogDay).lerp(fogNight, night);
       waterMaterial.uniforms.uFog.value.copy(scene.fog.color);
       stars.rotation.y = reducedMotion ? 0 : elapsed * 0.0007;
     },
-    dispose() { observer.disconnect(); renderer.setAnimationLoop(null); post?.dispose(); renderer.dispose(); },
+    dispose() { observer.disconnect(); renderer.setAnimationLoop(null); post?.dispose(); environment?.target.dispose(); renderer.dispose(); },
   };
   return engine;
 }

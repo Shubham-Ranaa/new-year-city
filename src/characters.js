@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { moveCircle } from './worldMath.js';
 
 const CLIP_NAMES = { roam:'idle', walk:'walk', run:'walk', jump:'idle', sit:'sit_chair_idle', ride:'idle', dance:'idle_breathe', wave:'wave', swim:'idle_breathe' };
+export const REACTION_POSES = Object.freeze({ heart:'idle_look_around', smile:'talk', sparkle:'wave', dance:'dance' });
 const tempDirection = new THREE.Vector3();
 
 function cleanClip(clip, pelvis) {
@@ -103,37 +104,80 @@ export class CharacterController {
     });
     this.player.holder.traverse((object)=>{if(/head|eye|hair|teeth/i.test(object.name))object.visible=pov!=='first';});
   }
-  jump(){if(!this.jumping&&!this.externalMotion&&!this.wading){this.jumping=true;this.jumpHeight=0;this.jumpVelocity=6;this.player.play('jump');}}
+  jump(){if(!this.jumping&&!this.externalMotion&&!this.wading&&!this.reactionLocked()){this.jumping=true;this.jumpHeight=0;this.jumpVelocity=6;this.player.play('jump');}}
   detach(){
     this.externalMotion=false;this.jumping=false;this.jumpHeight=0;this.jumpVelocity=0;this.baseY=0;this.wading=false;
+    Object.values(this.actors).forEach((actor)=>{actor.reaction=null;});
     this.player.holder.rotation.x=0;this.companion.holder.rotation.x=0;
     this.player.model.rotation.set(0,0,0);this.companion.model.rotation.set(0,0,0);
+  }
+  performReaction(id,kind,{duration=1.6}={}){
+    const actor=this.actors[id];if(!actor)return false;
+    const partner=this.actors[id==='girl'?'boy':'girl'];
+    this.jumping=false;this.jumpHeight=0;this.jumpVelocity=0;
+    actor.reaction={kind,elapsed:0,duration};
+    actor.play(REACTION_POSES[kind]??'idle_look_around',0.12);
+    if(partner){
+      const dx=partner.holder.position.x-actor.holder.position.x;const dz=partner.holder.position.z-actor.holder.position.z;
+      if(Math.hypot(dx,dz)>0.001){const facing=Math.atan2(dx,dz);actor.holder.rotation.y=facing;if(id===this.activeId)this.heading=facing;}
+    }
+    actor.model.rotation.set(0,0,0);
+    return true;
+  }
+  cancelReactions(){Object.values(this.actors).forEach((actor)=>{if(actor.reaction){actor.reaction=null;actor.model.rotation.set(0,0,0);actor.play('roam');}});}
+  reactionLocked(){return Object.values(this.actors).some((actor)=>Boolean(actor.reaction));}
+  updateReactions(dt){
+    for(const actor of Object.values(this.actors)){
+      if(!actor.reaction)continue;
+      actor.reaction.elapsed+=dt;
+      if(actor.reaction.elapsed>=actor.reaction.duration){actor.reaction=null;actor.model.rotation.set(0,0,0);actor.play('roam');}
+    }
+  }
+  applyReactionPoses(){
+    for(const actor of Object.values(this.actors)){
+      const reaction=actor.reaction;if(!reaction)continue;
+      const t=reaction.elapsed;const energy=Math.min(1,t*6)*Math.min(1,(reaction.duration-t)*4+0.25);
+      let rx=0,rz=0;
+      if(reaction.kind==='heart'){rz=Math.sin(t*5)*0.045*energy;rx=Math.sin(t*2.5)*0.025*energy;}
+      else if(reaction.kind==='smile'){rx=Math.sin(t*12)*0.055*energy;rz=Math.sin(t*6)*0.025*energy;}
+      else if(reaction.kind==='sparkle'){rz=Math.sin(t*4)*0.035*energy;rx=Math.sin(t*2)*0.02*energy;}
+      else if(reaction.kind==='dance'){rz=Math.sin(t*6.5)*0.09*energy;rx=Math.sin(t*3.2)*0.04*energy;}
+      actor.model.rotation.x=rx;actor.model.rotation.z=rz;
+    }
   }
   placeCompanion(position,rotation=0){this.companion.holder.position.copy(position);this.companion.holder.rotation.set(0,rotation,0);}
   update(dt,movement,cameraYaw,settings={}){
     this.elapsed+=dt;
     if(this.externalMotion){Object.values(this.actors).forEach((actor)=>actor.mixer.update(dt));return;}
-    const forward=tempDirection.set(-Math.sin(cameraYaw),0,-Math.cos(cameraYaw));
-    const right=new THREE.Vector3(Math.cos(cameraYaw),0,-Math.sin(cameraYaw));
-    const direction=new THREE.Vector3().addScaledVector(forward,-movement.y).addScaledVector(right,movement.x);
-    if(direction.lengthSq()>0.005){
-      direction.normalize();const speed=movement.run?6.2:3.9;
-      const position=moveCircle(this.player.holder.position,{x:this.player.holder.position.x+direction.x*speed*dt,z:this.player.holder.position.z+direction.z*speed*dt},0.42,{colliders:this.island.colliders});
-      this.player.holder.position.x=position.x;this.player.holder.position.z=position.z;
-      const target=Math.atan2(direction.x,direction.z);const delta=Math.atan2(Math.sin(target-this.heading),Math.cos(target-this.heading));
-      this.heading+=Math.min(1,dt*11)*delta;this.player.holder.rotation.y=this.heading;
-      this.player.play(movement.run?'run':'walk');this.moving=true;
-    }else if(!this.jumping){this.player.play('roam');this.moving=false;}
-    if(this.jumping)this.updateJump(dt);
-    const seaward=Math.hypot(this.player.holder.position.x,this.player.holder.position.z)>83&&!(Math.abs(this.player.holder.position.x-0.5)<3.2&&this.player.holder.position.z>81);
-    this.wading=seaward&&!this.jumping;
-    this.player.holder.position.y=this.baseY+(this.wading?-0.34:this.jumpHeight);
-    // Wading only lowers the feet; keep the whole rig upright, not prone at 46 degrees.
-    this.player.model.rotation.x=0;
-    if(this.wading){this.player.play('swim');}else if(this.player.pose==='swim')this.player.play('roam');
-    this.updateCompanion(dt);
+    this.updateReactions(dt);
+    const reacting=this.reactionLocked();
+    if(!reacting){
+      const forward=tempDirection.set(-Math.sin(cameraYaw),0,-Math.cos(cameraYaw));
+      const right=new THREE.Vector3(Math.cos(cameraYaw),0,-Math.sin(cameraYaw));
+      const direction=new THREE.Vector3().addScaledVector(forward,-movement.y).addScaledVector(right,movement.x);
+      if(direction.lengthSq()>0.005){
+        direction.normalize();const speed=movement.run?6.2:3.9;
+        const position=moveCircle(this.player.holder.position,{x:this.player.holder.position.x+direction.x*speed*dt,z:this.player.holder.position.z+direction.z*speed*dt},0.42,{colliders:this.island.colliders});
+        this.player.holder.position.x=position.x;this.player.holder.position.z=position.z;
+        const target=Math.atan2(direction.x,direction.z);const delta=Math.atan2(Math.sin(target-this.heading),Math.cos(target-this.heading));
+        this.heading+=Math.min(1,dt*11)*delta;this.player.holder.rotation.y=this.heading;
+        this.player.play(movement.run?'run':'walk');this.moving=true;
+      }else if(!this.jumping){this.player.play('roam');this.moving=false;}
+      if(this.jumping)this.updateJump(dt);
+      const seaward=Math.hypot(this.player.holder.position.x,this.player.holder.position.z)>83&&!(Math.abs(this.player.holder.position.x-0.5)<3.2&&this.player.holder.position.z>81);
+      this.wading=seaward&&!this.jumping;
+      this.player.holder.position.y=this.baseY+(this.wading?-0.34:this.jumpHeight);
+      // Wading only lowers the feet; keep the whole rig upright, not prone at 46 degrees.
+      this.player.model.rotation.x=0;
+      if(this.wading){this.player.play('swim');}else if(this.player.pose==='swim')this.player.play('roam');
+      this.updateCompanion(dt);
+    }else{
+      this.moving=false;
+      this.player.holder.position.y=this.baseY+(this.wading?-0.34:0);
+    }
     Object.values(this.actors).forEach((actor)=>actor.mixer.update(dt));
-    if(this.wading){
+    if(reacting)this.applyReactionPoses();
+    else if(this.wading){
       this.player.model.rotation.z=Math.sin(this.elapsed*2.8)*0.06;
       this.player.bones.filter((bone)=>/shoulder|upperarm|arm/i.test(bone.name)).slice(0,2).forEach((bone,index)=>bone.rotateZ(Math.sin(this.elapsed*3)*0.09*(index?1:-1)));
     }else this.player.model.rotation.z=0;
@@ -155,5 +199,6 @@ export class CharacterController {
     }else this.companion.play('roam');
   }
   positions(){return {x:this.player.holder.position.x,y:this.player.holder.position.y,z:this.player.holder.position.z};}
+  actorPositions(){return Object.fromEntries(Object.entries(this.actors).map(([id,actor])=>[id,{x:actor.holder.position.x,y:actor.holder.position.y,z:actor.holder.position.z}]));}
   dispose(){Object.values(this.actors).forEach((actor)=>{actor.mixer.stopAllAction?.();actor.holder.removeFromParent();});}
 }
