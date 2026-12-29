@@ -21,7 +21,9 @@ const fragment=`
     float d=length(gl_PointCoord-0.5)*2.0;
     if(d>1.0)discard;
     float alpha=(1.0-smoothstep(0.05,1.0,d))*vAlpha;
-    gl_FragColor=vec4(vColor,alpha);
+    // HDR output: additive particles exceed 1.0 in linear light so bloom picks
+    // them up; OutputPass tone maps them back into a soft bright glow.
+    gl_FragColor=vec4(vColor*2.6,alpha);
   }
 `;
 

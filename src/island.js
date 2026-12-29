@@ -91,7 +91,7 @@ function makeTower(root) {
   cylinder(tower, 0, 0.14, 2.0, gold, 0, 21.1, 0, 6);
   sphere(tower, 0.22, gold, 0, 22.1, 0, 1);
   for (let floor = 0; floor < 3; floor += 1) {
-    const windowMat = material('#f6c27d', { emissive: '#ff9e49', emissiveIntensity: 0.75, roughness: 0.4 });
+    const windowMat = material('#f7c987', { emissive: '#ffbe73', emissiveIntensity: 1.9, roughness: 0.4 });
     box(tower, 1.05, 1.8, 0.08, windowMat, 0, 2.0 + floor * 2.6, 2.34);
   }
   const light = new THREE.PointLight('#ffd396', 12, 27, 2); light.position.set(0, 10, 4); tower.add(light);
@@ -100,7 +100,7 @@ function makeTower(root) {
 
 function makeHouse(root, colliders, { x, z, width: w, depth: d, height: h, color, roof = '#784e4b', rotation = 0, shop = false }) {
   const house = groupAt(root, x, z, rotation);
-  const walls = material(color, { pattern: 'plaster' }); const trim = material('#ead9b9', { pattern: 'plaster' }); const roofMat = material(roof, { pattern: 'roof' }); const warm = material('#f3c981', { emissive: '#ffb867', emissiveIntensity: 0.75, roughness: 0.45 });
+  const walls = material(color, { pattern: 'plaster' }); const trim = material('#ead9b9', { pattern: 'plaster' }); const roofMat = material(roof, { pattern: 'roof' }); const warm = material('#f6cc86', { emissive: '#ffbd72', emissiveIntensity: 1.75, roughness: 0.45 });
   box(house, w, h, d, walls, 0, h / 2);
   const roofMesh = cylinder(house, 0, Math.max(w, d) * 0.75, 2.4, roofMat, 0, h + 1.17, 0, 4); roofMesh.rotation.y = Math.PI / 4; roofMesh.scale.z *= d / w;
   for (const side of [-1, 1]) {
@@ -162,7 +162,7 @@ function makeFlowers(root) {
 
 function makeStreetLights(root) {
   const post = material('#33464e', { metalness: 0.5, roughness: 0.6, pattern: 'metal' });
-  const glow = material('#ffdea8', { emissive: '#ffc379', emissiveIntensity: 2.4, roughness: 0.3 });
+  const glow = material('#ffdea8', { emissive: '#ffc379', emissiveIntensity: 3.1, roughness: 0.3 });
   for(let i=0;i<18;i+=1){
     const a=i/18*Math.PI*2,r=38.5;const x=Math.cos(a)*r,z=Math.sin(a)*r;
     const lamp=groupAt(root,x,z);cylinder(lamp,0.06,0.11,4.1,post,0,2.05,0,7);
@@ -181,7 +181,7 @@ function makeDock(root) {
   for(const x of [-2,3])for(let i=0;i<6;i+=1){cylinder(root,0.17,0.2,2.4,wood,x,-0.45,84+i*4.4,8);sphere(root,0.21,trim,x,0.79,84+i*4.4,0);}
   for(const x of [-1.8,3.2]){
     const pole=groupAt(root,x,96);cylinder(pole,0.055,0.08,3.3,material('#33464e', { pattern: 'metal' }),0,1.75,0,6);
-    sphere(pole,0.23,material('#ffdea8',{emissive:'#ffb56d',emissiveIntensity:2}),0,3.43,0,1);
+    sphere(pole,0.23,material('#ffdea8',{emissive:'#ffc47e',emissiveIntensity:3.2}),0,3.43,0,1);
   }
 }
 
@@ -199,7 +199,7 @@ function makeDance(root) {
   const dance=groupAt(root,15,6);
   cylinder(dance,5.2,5.5,0.24,material('#927f6d',{pattern:'paving'}),0,0.04,0,48);
   cylinder(dance,4.8,4.85,0.035,material('#8d7158',{pattern:'wood'}),0,0.18,0,48);
-  const glowMat=material('#e9bb87',{emissive:'#efb16c',emissiveIntensity:0.8});
+  const glowMat=material('#e9bb87',{emissive:'#efb16c',emissiveIntensity:2.3});
   const edge=mesh(new THREE.TorusGeometry(4.93,0.05,8,64),glowMat,dance,0,0.21);edge.rotation.x=Math.PI/2;
   for(let i=0;i<12;i+=1){const a=i/12*Math.PI*2;sphere(dance,0.09,glowMat,Math.cos(a)*4.95,0.25,Math.sin(a)*4.95,0);}
   for(const [x,z]of[[-5,-5],[5,-5],[-5,5],[5,5]]){
@@ -233,7 +233,7 @@ function makeBoat(root) {
   const railMat=material('#b4c6c5',{metalness:0.7,roughness:0.25,pattern:'metal'});
   for(const x of [-1.47,1.47])for(const z of [-1.8,0.4,2])cylinder(boat,0.026,0.026,0.65,railMat,x,0.94,z,6);
   for(const x of [-1.47,1.47])box(boat,0.05,0.05,4.1,railMat,x,1.25,0.15);
-  const lamp=material('#ffda9e',{emissive:'#ffc27b',emissiveIntensity:2});
+  const lamp=material('#ffda9e',{emissive:'#ffc98c',emissiveIntensity:3.2});
   sphere(boat,0.18,lamp,0,1.12,2.2,0);
   const wake=mesh(new THREE.PlaneGeometry(2.7,5),new THREE.MeshBasicMaterial({color:'#b4e1df',transparent:true,opacity:0.13,depthWrite:false}),boat,0,-0.21,-4.7);wake.rotation.x=-Math.PI/2;wake.visible=false;wake.userData.excludeInstancing=true;
   return {group:boat,wake};
@@ -261,7 +261,9 @@ function makeBalloon(root) {
   }
   panels.instanceMatrix.needsUpdate=true;if(panels.instanceColor)panels.instanceColor.needsUpdate=true;balloon.add(panels);
   const ring=mesh(new THREE.TorusGeometry(0.66,0.13,8,16),trim,balloon,0,5.3);ring.rotation.x=Math.PI/2;
-  const flame=mesh(new THREE.ConeGeometry(0.13,0.65,8),new THREE.MeshBasicMaterial({color:'#ffca8a'}),balloon,0,5.7);flame.userData.excludeInstancing=true;
+  // Burner flame is pushed above 1.0 in linear light so it blooms as a hot glow.
+  const flameMat=new THREE.MeshBasicMaterial({color:'#ffca8a'});flameMat.color.multiplyScalar(2.6);
+  const flame=mesh(new THREE.ConeGeometry(0.13,0.65,8),flameMat,balloon,0,5.7);flame.userData.excludeInstancing=true;
   return {group:balloon,flame};
 }
 

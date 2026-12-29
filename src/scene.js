@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createPostFX } from './postfx.js';
 
 const skyVertex = `
   varying float vHeight;
@@ -13,7 +14,9 @@ const skyFragment = `
     float h = smoothstep(-0.04,0.57,vHeight);
     vec3 color = mix(sunset,zenith,h);
     float horizon = exp(-abs(vHeight)*13.0)*(1.0-uNight)*0.14;
-    gl_FragColor=vec4(color+vec3(1.0,0.51,0.23)*horizon,1.0);
+    // The sky palette is authored in display-referred terms; linearise before
+    // writing to the HDR target so OutputPass tone mapping keeps the same look.
+    gl_FragColor=vec4(pow(clamp(color+vec3(1.0,0.51,0.23)*horizon,0.0,1.0),vec3(2.2)),1.0);
   }
 `;
 
@@ -54,7 +57,8 @@ const waterFragment = `
     color+=vec3(0.61,0.72,0.73)*foam;
     float fog=1.0-exp(-vDepth*0.0012);
     color=mix(color,uFog,clamp(fog,0.0,0.97));
-    gl_FragColor=vec4(color,0.96);
+    // Match the display-referred water palette after OutputPass tone mapping.
+    gl_FragColor=vec4(pow(clamp(color,0.0,1.0),vec3(2.2)),0.96);
   }
 `;
 
@@ -128,25 +132,48 @@ export function createScene(container, settings) {
   const waterGeoHigh = water.geometry;
   const waterGeoLow = new THREE.PlaneGeometry(1600, 1600, 55, 55);
 
+  const initialPixelRatio = Math.min(devicePixelRatio || 1, settings.quality === 'high' ? 2 : 1.5);
+  const post = createPostFX(renderer, scene, camera, {
+    width: innerWidth, height: innerHeight, pixelRatio: initialPixelRatio, quality: settings.quality,
+  });
+
   function applyQuality(nextSettings) {
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, nextSettings.quality === 'high' ? 2 : 1.5));
+    const pixelRatio = Math.min(devicePixelRatio || 1, nextSettings.quality === 'high' ? 2 : 1.5);
+    renderer.setPixelRatio(pixelRatio);
     renderer.shadowMap.enabled = nextSettings.quality === 'high';
     water.geometry = nextSettings.quality === 'high' ? waterGeoHigh : waterGeoLow;
     sun.castShadow = nextSettings.quality === 'high';
+    post?.setQuality(nextSettings.quality);
     resize();
   }
   function resize() {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
+    post?.setSize(innerWidth, innerHeight, renderer.getPixelRatio());
   }
   const observer = new ResizeObserver(resize);
   observer.observe(container);
   applyQuality(settings);
 
-  return {
-    scene, camera, renderer, resize, applyQuality,
-    render() { renderer.render(scene, camera); },
+  const renderStats = { sceneCalls: 0, sceneTriangles: 0, scenePoints: 0, sceneLines: 0, totalCalls: 0, totalTriangles: 0, bloomCalls: 0, bloomTriangles: 0 };
+  const postfx = post ? post.diagnostics() : { enabled: false, reason: 'hdr-unsupported', passes: 0 };
+  const engine = {
+    scene, camera, renderer, resize, applyQuality, renderStats, postfx,
+    render(deltaTime = 0) {
+      if (post) {
+        Object.assign(renderStats, post.render(deltaTime));
+        Object.assign(postfx, post.diagnostics());
+        return;
+      }
+      // Fallback for devices without float render targets: direct rendering, no bloom.
+      renderer.render(scene, camera);
+      const info = renderer.info.render;
+      renderStats.sceneCalls = info.calls; renderStats.totalCalls = info.calls;
+      renderStats.sceneTriangles = info.triangles; renderStats.totalTriangles = info.triangles;
+      renderStats.scenePoints = info.points; renderStats.sceneLines = info.lines;
+      renderStats.bloomCalls = 0; renderStats.bloomTriangles = 0;
+    },
     update(dt, elapsed, targetNight = 0.55, reducedMotion = false) {
       night = THREE.MathUtils.lerp(night, targetNight, Math.min(1, dt * 0.12));
       skyMaterial.uniforms.uNight.value = night;
@@ -161,6 +188,7 @@ export function createScene(container, settings) {
       waterMaterial.uniforms.uFog.value.copy(scene.fog.color);
       stars.rotation.y = reducedMotion ? 0 : elapsed * 0.0007;
     },
-    dispose() { observer.disconnect(); renderer.setAnimationLoop(null); renderer.dispose(); },
+    dispose() { observer.disconnect(); renderer.setAnimationLoop(null); post?.dispose(); renderer.dispose(); },
   };
+  return engine;
 }

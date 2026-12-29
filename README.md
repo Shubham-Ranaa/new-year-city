@@ -104,6 +104,18 @@ npm run test:e2e
 
 Tests cover pure world geometry, actual clock/letter/balloon/boat timing helpers, corrupt save recovery, local IndexedDB persistence and real browser entry/roam/camera/midnight checks. Photo position, orientation, animation settling and camera framing are asserted separately: a nonzero clip/photo count alone is not treated as visual validation.
 
+### Emissive glow and bloom
+
+Evening and midnight lights use an HDR bloom chain in `src/postfx.js`:
+
+- The scene renders linearly into a **half-float, 2× MSAA** render target (values above 1.0 are preserved). `UnrealBloomPass` extracts only pixels brighter than the bloom threshold, blurs them across five mip levels, and adds them back. `OutputPass` then applies the renderer's **ACES filmic tone mapping** and sRGB conversion once for the whole frame.
+- Emissive surfaces (house windows, tower windows, street-lamp globes, dock lamps, dance-floor bulbs, boat lantern, balloon burner flame and HDR fireworks particles) sit above the threshold, so they get a soft halo while ordinary diffuse surfaces stay clean.
+- **Mobile-first default (`low` quality):** gentler bloom (strength 0.42, radius 0.42, threshold 0.90). **High quality:** richer glow (strength 0.82, radius 0.62, threshold 0.85). Both profiles keep bloom on; quality switching updates the pass live.
+- Sky and water custom shaders linearise their display-referred palette before writing to the HDR target so `OutputPass` keeps their original look.
+- If a device cannot render to float targets (`EXT_color_buffer_float` / `EXT_color_buffer_half_float` missing), the engine falls back to direct rendering without bloom instead of a black screen; `postfx.enabled` reports this.
+
+The bloom chain adds roughly **14 full-screen pass draws** on top of the scene draw count. `window.__island.getState()` reports `postfx` configuration and `render` totals: `calls`/`triangles` are scene-only, while `totalCalls`/`bloomCalls` include the post-processing passes. Verify with `node scripts/verify-bloom.mjs` while the server is running (desktop low, desktop high, mobile low, midnight preview).
+
 ### Procedural PBR-ready material maps
 
 Surfaces are textured at runtime from deterministic seeded noise in `src/proceduralTextures.js` — no downloaded texture packs or image files:

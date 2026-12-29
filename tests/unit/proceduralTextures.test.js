@@ -123,6 +123,10 @@ describe('procedural PBR-ready material maps', () => {
     expect(TRIPLANAR_VERTEX_SAMPLE).toContain('instanceMatrix');
     // Non-instanced terrain/plaza meshes need model scale so units are metres.
     expect(TRIPLANAR_VERTEX_SAMPLE).toContain('mat3( modelMatrix )');
+    // Rotated faces (roads rotated -90° on X) need normals rotated into world axes.
+    expect(TRIPLANAR_VERTEX_SAMPLE).toContain('mat3( modelMatrix ) * triN');
+    // Bump basis must match the coordinate frame of each sampling path.
+    expect(TRIPLANAR_VERTEX_SAMPLE).toContain('mat3( viewMatrix )');
     expect(TRIPLANAR_VERTEX_SAMPLE).toContain('vTriBasis');
     expect(TRIPLANAR_FRAGMENT_HEAD).toContain('triColor');
     expect(TRIPLANAR_FRAGMENT_HEAD).toContain('triRough');

@@ -366,16 +366,22 @@ vec3 triN = objectNormal;
   // Instanced anchors already bake the metric scale into each instance matrix.
   vec4 triLocal = instanceMatrix * vec4( transformed, 1.0 );
   triN = mat3( instanceMatrix ) * triN;
+  // Anchor-local coordinates -> view space for bump perturbation.
+  mat3 triViewBasis = mat3( modelViewMatrix );
 #else
   // Non-instanced meshes (terrain cylinders, plaza, rings, hull) carry scale in
   // modelMatrix. Use its rotation/scale but drop translation so texel density
   // is in metres, scaled unit geometry fills several tiles, and textures on
   // moving parents (boat, balloon) stay attached to the object.
   vec4 triLocal = vec4( mat3( modelMatrix ) * transformed, 1.0 );
+  // Coordinates/deltas are already in world axes, so convert to view with viewMatrix.
+  mat3 triViewBasis = mat3( viewMatrix );
 #endif
 vTriPos = triLocal.xyz;
-vTriNormal = normalize( triN );
-vTriBasis = mat3( modelViewMatrix );
+// Rotate the object-space normal into world axes too: rotated planes (roads)
+// must blend on their real face axis, not the unrotated geometry normal.
+vTriNormal = normalize( mat3( modelMatrix ) * triN );
+vTriBasis = triViewBasis;
 `;
 
 export const TRIPLANAR_FRAGMENT_HEAD = `
