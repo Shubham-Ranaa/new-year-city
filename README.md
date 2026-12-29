@@ -104,6 +104,20 @@ npm run test:e2e
 
 Tests cover pure world geometry, actual clock/letter/balloon/boat timing helpers, corrupt save recovery, local IndexedDB persistence and real browser entry/roam/camera/midnight checks. Photo position, orientation, animation settling and camera framing are asserted separately: a nonzero clip/photo count alone is not treated as visual validation.
 
+### Ambient occlusion and soft shadows
+
+Grounding and depth cues are always on for both mobile and desktop:
+
+- **Ground-truth ambient occlusion (GTAO)** runs inside the post-processing chain as `render → ao → bloom → output`. It darkens crevices, wall bases, eaves, tree roots, props and character contact areas using the scene depth + normal buffers. Profiles in `src/postfx.js`:
+  - `low` (mobile-first default): AO buffers at **half resolution**, 8 GTAO samples, world-space radius `1.6 m`, `scale 2.0`, `blendIntensity 1.75`.
+  - `high`: AO buffers at **0.75× resolution**, 16 samples, radius `2.2 m`, `scale 2.3`, `blendIntensity 1.95` for deeper, sharper contact shading.
+  - The AO pass reuses the shadow map rendered by the beauty pass (its normal/depth override render ignores shadows, so shadow maps are not rebuilt twice per frame).
+- **Soft directional shadows** use `PCFSoftShadowMap` and are enabled on **both** quality profiles — previously they were high-only. Low uses a **1024²** shadow map; high uses **2048²** with a wider shadow frustum (±72 m). Switching quality recreates the shadow map at the new resolution live.
+- The directional key light is stronger relative to the hemisphere fill so cast shadows read clearly instead of being washed out, and the sun sits behind the town (low sunset direction) so long shadows fall toward the default camera view.
+- **Measured visual diff against the pre-AO build** (same camera/settings, 1024×640 desktop / 390×844 mobile): 15–23% of pixels changed noticeably, mean absolute luminance shift 12.4–14.7, and 12–16% of pixels darkened by cast shadows/AO. Post-processing adds ~87 draws on desktop (AO + bloom + output) on top of the scene pass.
+
+`window.__island.getState()` exposes `postfx.ao`, `postfx.passOrder` and `shadows` (`enabled`, `type`, `mapSize`, `quality`). Verify with `node scripts/verify-ao.mjs` while the server is running: it captures low, high and mobile screenshots and computes a pixel-level before/after diff against the pre-AO bloom screenshots.
+
 ### Emissive glow and bloom
 
 Evening and midnight lights use an HDR bloom chain in `src/postfx.js`:

@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import { createPostFX } from './postfx.js';
 
+export const SHADOW_PROFILES = Object.freeze({
+  low: Object.freeze({ mapSize: 1024 }),
+  high: Object.freeze({ mapSize: 2048 }),
+});
+
+export function shadowProfile(quality = 'low') {
+  return { ...SHADOW_PROFILES[quality === 'high' ? 'high' : 'low'] };
+}
+
 const skyVertex = `
   varying float vHeight;
   void main(){ vHeight = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }
@@ -78,17 +87,23 @@ export function createScene(container, settings) {
   container.replaceChildren(renderer.domElement);
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  const hemisphere = new THREE.HemisphereLight('#abc9dc', '#6e6652', 2.0);
+  const hemisphere = new THREE.HemisphereLight('#abc9dc', '#6e6652', 1.4);
   scene.add(hemisphere);
-  const sun = new THREE.DirectionalLight('#ffd3a4', 2.6);
-  sun.position.set(-75, 100, 50);
+  const sun = new THREE.DirectionalLight('#ffd3a4', 3.2);
+  // Sun comes from the low sunset disk behind the town (north-west), so long
+  // soft shadows fall toward the camera across the plaza, road and grass and
+  // are clearly visible from the default gameplay view.
+  sun.position.set(-70, 95, -55);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -65; sun.shadow.camera.right = 65;
-  sun.shadow.camera.top = 65; sun.shadow.camera.bottom = -65;
-  sun.shadow.camera.far = 250; sun.shadow.bias = -0.001; sun.shadow.normalBias = 0.04;
+  // Shadow resolution is chosen per quality profile in applyQuality(); both
+  // low (mobile-first default) and high render soft PCF shadows.
+  sun.shadow.mapSize.set(SHADOW_PROFILES.low.mapSize, SHADOW_PROFILES.low.mapSize);
+  sun.shadow.camera.left = -72; sun.shadow.camera.right = 72;
+  sun.shadow.camera.top = 72; sun.shadow.camera.bottom = -72;
+  sun.shadow.camera.near = 10; sun.shadow.camera.far = 260;
+  sun.shadow.bias = -0.0009; sun.shadow.normalBias = 0.045;
   scene.add(sun);
-  const rim = new THREE.DirectionalLight('#8dafff', 0.85);
+  const rim = new THREE.DirectionalLight('#8dafff', 0.6);
   rim.position.set(60, 30, -70);
   scene.add(rim);
 
@@ -137,13 +152,27 @@ export function createScene(container, settings) {
     width: innerWidth, height: innerHeight, pixelRatio: initialPixelRatio, quality: settings.quality,
   });
 
+  const shadows = { enabled: true, type: 'PCFSoftShadowMap', mapSize: SHADOW_PROFILES.low.mapSize, quality: 'low' };
+
   function applyQuality(nextSettings) {
-    const pixelRatio = Math.min(devicePixelRatio || 1, nextSettings.quality === 'high' ? 2 : 1.5);
+    const quality = nextSettings.quality === 'high' ? 'high' : 'low';
+    const pixelRatio = Math.min(devicePixelRatio || 1, quality === 'high' ? 2 : 1.5);
     renderer.setPixelRatio(pixelRatio);
-    renderer.shadowMap.enabled = nextSettings.quality === 'high';
-    water.geometry = nextSettings.quality === 'high' ? waterGeoHigh : waterGeoLow;
-    sun.castShadow = nextSettings.quality === 'high';
-    post?.setQuality(nextSettings.quality);
+    // Soft directional shadows stay on for mobile-first low quality too; only
+    // the map resolution changes between profiles.
+    const shadow = shadowProfile(quality);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    water.geometry = quality === 'high' ? waterGeoHigh : waterGeoLow;
+    sun.castShadow = true;
+    if (sun.shadow.mapSize.x !== shadow.mapSize) {
+      sun.shadow.mapSize.set(shadow.mapSize, shadow.mapSize);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    shadows.mapSize = shadow.mapSize;
+    shadows.quality = quality;
+    post?.setQuality(quality);
     resize();
   }
   function resize() {
@@ -156,23 +185,23 @@ export function createScene(container, settings) {
   observer.observe(container);
   applyQuality(settings);
 
-  const renderStats = { sceneCalls: 0, sceneTriangles: 0, scenePoints: 0, sceneLines: 0, totalCalls: 0, totalTriangles: 0, bloomCalls: 0, bloomTriangles: 0 };
+  const renderStats = { sceneCalls: 0, sceneTriangles: 0, scenePoints: 0, sceneLines: 0, totalCalls: 0, totalTriangles: 0, postCalls: 0, postTriangles: 0 };
   const postfx = post ? post.diagnostics() : { enabled: false, reason: 'hdr-unsupported', passes: 0 };
   const engine = {
-    scene, camera, renderer, resize, applyQuality, renderStats, postfx,
+    scene, camera, renderer, resize, applyQuality, renderStats, postfx, shadows,
     render(deltaTime = 0) {
       if (post) {
         Object.assign(renderStats, post.render(deltaTime));
         Object.assign(postfx, post.diagnostics());
         return;
       }
-      // Fallback for devices without float render targets: direct rendering, no bloom.
+      // Fallback for devices without float render targets: direct rendering, no AO/bloom.
       renderer.render(scene, camera);
       const info = renderer.info.render;
       renderStats.sceneCalls = info.calls; renderStats.totalCalls = info.calls;
       renderStats.sceneTriangles = info.triangles; renderStats.totalTriangles = info.triangles;
       renderStats.scenePoints = info.points; renderStats.sceneLines = info.lines;
-      renderStats.bloomCalls = 0; renderStats.bloomTriangles = 0;
+      renderStats.postCalls = 0; renderStats.postTriangles = 0;
     },
     update(dt, elapsed, targetNight = 0.55, reducedMotion = false) {
       night = THREE.MathUtils.lerp(night, targetNight, Math.min(1, dt * 0.12));
@@ -182,8 +211,10 @@ export function createScene(container, settings) {
       sunDisk.material.opacity = Math.max(0.03, (1 - night) * 1.15);
       stars.material.opacity = 0.2 + night * 0.65;
       sun.color.copy(sunDay).lerp(sunNight, night);
-      sun.intensity = 2.8 - night * 1.8;
-      hemisphere.intensity = 2.05 - night * 0.5;
+      // Strong directional key vs. ambient fill so cast shadows read clearly
+      // instead of being washed out by hemisphere light.
+      sun.intensity = 4.4 - night * 1.9;
+      hemisphere.intensity = 0.95 - night * 0.15;
       scene.fog.color.copy(fogDay).lerp(fogNight, night);
       waterMaterial.uniforms.uFog.value.copy(scene.fog.color);
       stars.rotation.y = reducedMotion ? 0 : elapsed * 0.0007;
