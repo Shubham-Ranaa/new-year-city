@@ -104,12 +104,37 @@ npm run test:e2e
 
 Tests cover pure world geometry, actual clock/letter/balloon/boat timing helpers, corrupt save recovery, local IndexedDB persistence and real browser entry/roam/camera/midnight checks. Photo position, orientation, animation settling and camera framing are asserted separately: a nonzero clip/photo count alone is not treated as visual validation.
 
+### Procedural PBR-ready material maps
+
+Surfaces are textured at runtime from deterministic seeded noise in `src/proceduralTextures.js` — no downloaded texture packs or image files:
+
+- Ten tileable pattern sets: **plaster** (house walls, trim), **roof** (clay tiles), **wood** (planks: dock, bench, boat deck, doors, basket), **stone** (tower, posts, plaza base), **cobble** (roads), **paving** (plaza, dance floor), **grass**, **sand**, **metal** (rails, lamp posts), and **foliage** (tree crowns).
+- Each set generates three 256×256 maps: **base colour** (sRGB variation — mostly brightness, with warm/cool hue shifts built into grass and foliage), **roughness**, and **height**. Per-channel linear brightness is compensated so surfaces keep the original colour palette instead of turning dark. Grass mixes lush deep-green clumps with sunlit dry patches; tree foliage has dark leafy cavities and bright yellow-green tips with stronger bump.
+- Textures are sampled with **triplanar projection in anchor-local space** inside the standard material shader: consistent texel density on differently scaled instanced meshes, no UV stretching on shared unit geometry, and patterns stay attached to the moving boat/balloon. Height maps add a subtle bump-derived normal.
+- Generated maps are cached and shared by every material using that pattern (10 sets, 30 small textures total) and are always on for both mobile and desktop, including the default battery-friendly quality — they do not depend on shadows or high quality.
+
+`window.__island.getState().instancing.materials` reports the applied patterns and generated set count. Verify with `node scripts/verify-textures.mjs` (desktop 1440×960 + touch mobile 390×844) while the server is running.
+
+### Geometry instancing
+
+Repeated island geometry uses GPU instancing rather than one draw call per primitive:
+
+- `src/instancing.js` shares unit box, cylinder-profile and icosahedron geometries and batches repeated static meshes into one `THREE.InstancedMesh` per geometry + material. Tower, houses, street lights, dock, bench, dance floor and signs are batched at the island root.
+- Boat and balloon meshes are batched **inside their moving groups**, so steering and flight transforms still carry their interiors. Individually animated parts (clock hands, boat wake, balloon flame) stay separate.
+- Balloon gore panels, tree trunks/crowns/tops, flowers and dance bulbs use dedicated instance buffers with per-instance colors/transforms.
+- Unique geometry, textured sign faces, skinned characters and individually animated photo cards are intentionally not merged; their material/animation data differs.
+
+`window.__island.getState()` exposes renderer draw calls and `instancing` / `renderables` counts. With the local server running, `node scripts/measure-render.mjs <label>` records a low-quality spawn-view snapshot in `test-results/`.
+
+**Measured (Chromium software rendering, 1440×960, low quality, spawn view):** 217 → 76 draw calls (−141, −65%) after instancing 405 static meshes into 43 batches. Render triangles changed 47,171 → 49,911 (+2,740, +5.8%) because each instanced batch uses one shared bounding sphere. High quality measured 76 draw calls / 83,061 triangles. These are draw-call measurements, not hardware FPS claims; screenshots before/after are in `test-results/screenshots/instancing-before.png` and `instancing-after.png`.
+
 Software-rendered automation does **not** prove 30 FPS on a particular phone, nor real audio audibility, iOS Safari behavior or public hosting. These must be verified separately on real hardware. Do not mistake a successful build for that device certification.
 
 ## Code map
 
 - `src/main.js`: game state and lifecycle
 - `src/scene.js`, `src/island.js`: render environment, skyline, town and collision map
+- `src/instancing.js`: shared unit geometries, static/moving-anchor instancing collector and renderable stats
 - `src/characters.js`, `src/controls.js`: real rigs, gait, movement and input ownership
 - `src/boat.js`, `src/balloon.js`, `src/letter.js`, `src/dance.js`: activities
 - `src/tower.js`, `src/fireworks.js`, `src/heartPhotos.js`: New Year moment
