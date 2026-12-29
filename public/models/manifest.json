@@ -1,0 +1,14 @@
+{
+  "provider": "Microsoft Rocketbox / rocketbox-threejs",
+  "release": "v0.3.0",
+  "upstreamCommit": "0943055db6ec570bcef9f2c8b41c9e5467c808f9",
+  "quality": "low",
+  "characters": {
+    "girl": { "model": "./models/Female_Party_01.low.glb", "skeleton": "female" },
+    "boy": { "model": "./models/Business_Male_02.low.glb", "skeleton": "male" }
+  },
+  "animations": {
+    "female": "./models/rocketbox-anims-female.glb",
+    "male": "./models/rocketbox-anims-male.glb"
+  }
+}

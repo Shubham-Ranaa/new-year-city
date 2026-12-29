@@ -1,0 +1,18 @@
+import { chromium } from '@playwright/test';
+import fs from 'node:fs/promises';
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const page=await browser.newPage({viewport:{width:960,height:720}});
+page.setDefaultTimeout(90000);
+page.on('pageerror',e=>console.log('PAGEERROR',e.stack));
+page.on('console',m=>{if(m.type()==='error')console.log('ERROR',m.text());});
+await page.goto('http://127.0.0.1:5173/',{waitUntil:'domcontentloaded'});
+await page.waitForFunction(()=>document.querySelector('#start-button')?.disabled===false);
+await page.getByTestId('start').click();
+await page.getByTestId('continue').click();
+await page.getByTestId('skip-trailer').click();
+await page.getByTestId('select-girl').click();
+await page.waitForFunction(()=>window.__island?.getState().ready&&window.__island.getState().rig.boy.time>0.4);
+console.log('LIVE_ROAM',JSON.stringify(await page.evaluate(()=>window.__island.getState()),null,2));
+await page.screenshot({path:'test-results/screenshots/diagnose-male-live.png',timeout:90000});
+await fs.writeFile('test-results/male-live-state.json',JSON.stringify(await page.evaluate(()=>window.__island.getState()),null,2));
+await browser.close();

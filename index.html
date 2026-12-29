@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c182b" />
+    <meta name="description" content="Our New Year Island — a little world, made with love, for Shubhiii." />
+    <title>Our New Year Island</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  </head>
+  <body data-screen="loading">
+    <main id="app" aria-label="Our New Year Island 3D game"></main>
+    <div class="vignette" aria-hidden="true"></div>
+    <div id="flash" aria-hidden="true"></div>
+
+    <section id="boot-screen" class="screen screen--center" aria-labelledby="loading-title">
+      <div class="loading-brand" aria-hidden="true"><span>our</span><i>♡</i><span>little world</span></div>
+      <h1 id="loading-title">Our New Year Island</h1>
+      <p class="eyebrow">SOMETHING SPECIAL IS TAKING SHAPE</p>
+      <div class="progress-track" role="progressbar" aria-label="Loading game" aria-valuemin="0" aria-valuemax="100" aria-valuenow="5" id="loading-progress"><span></span></div>
+      <p id="loading-status" class="muted">Painting the last little light…</p>
+      <p id="loading-tip" class="loading-tip">Tip: Camera mode se is pal ko hamesha ke liye rakh lo.</p>
+      <button id="start-button" class="button button--primary" data-testid="start" disabled>Begin our story <span aria-hidden="true">↗</span></button>
+      <p id="boot-error" class="warning" hidden></p>
+    </section>
+
+    <section id="welcome-screen" class="screen screen--center" hidden aria-labelledby="welcome-title">
+      <div class="opening-orbit" aria-hidden="true"><span>✦</span></div>
+      <p class="eyebrow">A SMALL SURPRISE, JUST FOR YOU</p>
+      <h1 id="welcome-title">Hi <em>Shubhiii,</em><br>ye tumhare liye hai.</h1>
+      <p class="lead">A little escape from the world.<br>A little place that is only ours.</p>
+      <button id="continue-button" class="button button--primary" data-testid="continue">Come with me <span aria-hidden="true">→</span></button>
+      <p class="subtle">Best enjoyed with sound on <span aria-hidden="true">♫</span></p>
+    </section>
+
+    <section id="trailer-screen" class="screen trailer-screen" hidden aria-label="Cinematic introduction">
+      <button id="skip-trailer" class="button button--glass trailer-skip" data-testid="skip-trailer">Skip intro <span aria-hidden="true">↗</span></button>
+      <div class="trailer-caption">
+        <p id="trailer-kicker" class="eyebrow">SOMEWHERE, AWAY FROM EVERYTHING</p>
+        <h2 id="trailer-title">A little world.<br>A lot of love.</h2>
+        <div class="trailer-line"></div>
+        <p id="trailer-subtitle">And at the heart of it all — us.</p>
+      </div>
+      <div class="trailer-progress" aria-hidden="true"><span id="trailer-progress-fill"></span></div>
+    </section>
+
+    <section id="character-screen" class="screen screen--center" hidden aria-labelledby="character-title">
+      <p class="eyebrow">TWO HEARTS. ONE LITTLE ADVENTURE.</p>
+      <h1 id="character-title">Who are you today?</h1>
+      <p class="lead">Choose your view. You can always switch later.</p>
+      <div class="character-cards">
+        <button class="character-card character-card--boy" id="select-boy" data-character="boy" data-testid="select-boy">
+          <span class="character-card__halo" aria-hidden="true"></span>
+          <img src="/models/boy-preview.webp" alt="Boy character in a formal New Year outfit" class="character-card__image" />
+          <span class="character-card__body"><span class="eyebrow">THE OTHER SIDE OF US</span><strong>Play as Boy</strong><span>Smart, suited & ready for our night.</span><span class="character-card__action">Step into his world <b>→</b></span></span>
+        </button>
+        <button class="character-card character-card--girl" id="select-girl" data-character="girl" data-testid="select-girl">
+          <span class="character-card__halo" aria-hidden="true"></span>
+          <img src="/models/girl-preview.webp" alt="Shubhiii character in a white party dress" class="character-card__image" />
+          <span class="character-card__body"><span class="eyebrow">MY FAVOURITE PERSON</span><strong>Play as Shubhiii</strong><span>A little sparkle. A whole lot of magic.</span><span class="character-card__action">Step into her world <b>→</b></span></span>
+        </button>
+      </div>
+      <p class="subtle">One device. Two points of view. Always together.</p>
+    </section>
+
+    <section id="hud" hidden aria-label="Game controls">
+      <header class="game-header">
+        <div class="brand-chip"><span class="brand-chip__star" aria-hidden="true">✧</span><div><strong>Our little island</strong><span>A New Year for two</span></div></div>
+        <div class="header-actions">
+          <button id="help-button" class="icon-button" aria-label="Controls help" title="Controls help">?</button>
+          <button id="gallery-button" class="icon-button" aria-label="Open photo gallery" title="Photo gallery">▧</button>
+          <button id="settings-button" class="icon-button" aria-label="Settings" title="Settings">⚙</button>
+        </div>
+      </header>
+
+      <div id="location-card" class="location-card">
+        <span id="location-dot" aria-hidden="true"></span><span id="location-label">Arbour Lane</span>
+      </div>
+
+      <div id="mini-map" class="mini-map" aria-label="Island navigation">
+        <div class="mini-map__land"></div>
+        <span class="mini-map__river" aria-hidden="true"></span>
+        <button class="map-pin map-pin--tower" data-travel="tower" aria-label="Visit clocktower" title="Clocktower">✦</button>
+        <button class="map-pin map-pin--dance" data-travel="dance" aria-label="Visit dance floor" title="Dance">♪</button>
+        <button class="map-pin map-pin--balloon" data-travel="balloon" aria-label="Visit balloon" title="Balloon">♧</button>
+        <button class="map-pin map-pin--bench" data-travel="bench" aria-label="Visit letter bench" title="Letter bench">▱</button>
+        <button class="map-pin map-pin--boat" data-travel="boat" aria-label="Visit boat dock" title="Boat dock">≈</button>
+        <span id="map-player" title="You"></span>
+      </div>
+
+      <div class="story-prompt">
+        <span class="eyebrow">TONIGHT IS OURS</span>
+        <p id="explore-tip">Chalo, thoda saath ghoomte hain.</p>
+        <div class="place-chips" aria-label="Quick travel">
+          <button data-travel="boat"><span aria-hidden="true">≈</span> Harbour</button>
+          <button data-travel="bench"><span aria-hidden="true">▱</span> Our letter</button>
+          <button data-travel="balloon"><span aria-hidden="true">♧</span> Balloon</button>
+          <button data-travel="dance"><span aria-hidden="true">♪</span> Dance</button>
+        </div>
+      </div>
+
+      <div id="interact-prompt" class="interact-prompt" hidden>
+        <span class="key-hint">E</span><button id="interact-button" data-testid="interact"><strong id="interact-label">Board our boat</strong><span id="interact-place">The Little Harbour</span></button>
+      </div>
+
+      <div id="photo-ui" class="photo-ui" hidden>
+        <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i><span class="viewfinder-focus"></span></div>
+        <p class="photo-caption">Stay in this little moment.</p>
+        <button id="shutter-button" class="shutter-button" aria-label="Take a photo" data-testid="shutter"><span></span></button>
+        <button id="close-photo" class="button button--glass photo-close">Back to us <span aria-hidden="true">×</span></button>
+        <label class="photo-clean-toggle"><input id="clean-photo" type="checkbox" /> Hide framing</label>
+      </div>
+
+      <div class="play-controls" id="play-controls">
+        <div id="joystick" class="joystick" aria-label="Movement joystick"><span class="joystick-ring"></span><span id="joystick-knob" class="joystick-knob"></span><span class="joystick-label">MOVE</span></div>
+        <div class="camera-hint" id="camera-hint" aria-hidden="true">drag to look around</div>
+        <div class="action-buttons">
+          <button id="pov-button" class="round-action" aria-label="Switch first-person or third-person view" title="Switch POV (V)"><span aria-hidden="true">◉</span><small>POV</small></button>
+          <button id="camera-button" class="round-action round-action--camera" aria-label="Open camera mode" title="Camera (C)" data-testid="camera"><span aria-hidden="true">▣</span><small>Capture</small></button>
+          <button id="jump-button" class="round-action" aria-label="Jump" title="Jump (Space)"><span aria-hidden="true">↑</span><small>Jump</small></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="activity-hud" class="activity-hud" hidden aria-live="polite">
+      <span class="eyebrow" id="activity-kicker">A LITTLE ADVENTURE FOR TWO</span>
+      <h2 id="activity-title">Afloat, together.</h2>
+      <p id="activity-detail">Steer with the joystick or W / S. Turn with A / D.</p>
+      <div id="activity-meter" class="activity-meter" hidden><span id="activity-meter-fill"></span></div>
+      <div id="balloon-controls" class="balloon-controls" role="group" aria-label="Balloon flight controls" hidden>
+        <div class="flight-group flight-group--move">
+          <span id="flight-direction-label" class="flight-group__label">Direction</span>
+          <div class="flight-grid">
+            <button type="button" id="balloon-forward" class="balloon-key flight-forward" data-flight="forward" data-testid="balloon-forward"><span class="balloon-key__glyph" aria-hidden="true">▲</span><span data-flight-label>Forward</span><kbd>W</kbd></button>
+            <button type="button" id="balloon-left" class="balloon-key flight-left" data-flight="left" data-testid="balloon-left"><span class="balloon-key__glyph" aria-hidden="true">◀</span><span data-flight-label>Left</span><kbd>A</kbd></button>
+            <button type="button" id="balloon-back" class="balloon-key flight-back" data-flight="back" data-testid="balloon-back"><span class="balloon-key__glyph" aria-hidden="true">▼</span><span data-flight-label>Back</span><kbd>S</kbd></button>
+            <button type="button" id="balloon-right" class="balloon-key flight-right" data-flight="right" data-testid="balloon-right"><span class="balloon-key__glyph" aria-hidden="true">▶</span><span data-flight-label>Right</span><kbd>D</kbd></button>
+          </div>
+        </div>
+        <div class="flight-group flight-group--lift">
+          <span id="flight-height-label" class="flight-group__label">Height</span>
+          <div class="flight-lift">
+            <button type="button" id="activity-up" class="balloon-key" data-flight="up" data-testid="activity-up"><span class="balloon-key__glyph" aria-hidden="true">↑</span><span data-flight-label>Up</span><kbd>R</kbd></button>
+            <button type="button" id="activity-down" class="balloon-key" data-flight="down" data-testid="activity-down"><span class="balloon-key__glyph" aria-hidden="true">↓</span><span data-flight-label>Down</span><kbd>Q</kbd></button>
+          </div>
+        </div>
+      </div>
+      <div class="activity-buttons">
+        <button id="activity-camera" class="button button--glass">▣ Capture</button>
+        <button id="activity-primary" class="button button--light" data-testid="activity-primary">Return to dock</button>
+      </div>
+    </section>
+
+    <section id="letter-scene" class="letter-scene" hidden aria-labelledby="letter-title">
+      <article class="letter-paper">
+        <div class="letter-paper__top"><span class="eyebrow">A LETTER I ALWAYS MEANT TO WRITE</span><i aria-hidden="true">♡</i></div>
+        <h2 id="letter-title">For my favourite person</h2>
+        <div id="letter-lines" class="letter-lines" aria-live="polite"></div>
+        <div id="letter-signature" class="letter-signature" hidden><span>Hamesha tumhara,</span><strong>shubham</strong></div>
+        <div class="letter-actions">
+          <button id="letter-reveal" class="text-button">Read it all <span aria-hidden="true">↗</span></button>
+          <button id="letter-close" class="button button--dark" data-testid="letter-close">Back to our sunset <span aria-hidden="true">→</span></button>
+        </div>
+      </article>
+    </section>
+
+    <section id="countdown-banner" class="countdown-banner" hidden aria-live="assertive">
+      <span class="eyebrow">UNTIL OUR NEW YEAR</span>
+      <strong id="countdown-number">00:00</strong>
+      <span id="countdown-message">Asia/Kolkata · a new beginning is almost here</span>
+    </section>
+
+    <section id="finale-screen" class="finale-screen" hidden aria-labelledby="finale-title">
+      <p class="eyebrow">THE BEST IS YET TO COME</p>
+      <h1 id="finale-title">Happy New Year,<br><em>Shubhiii</em></h1>
+      <div class="finale-love"><span></span> I love you <span></span></div>
+      <p class="finale-note">Here’s to a thousand more little moments.</p>
+      <div class="finale-actions"><button id="finale-photos" class="button button--glass">Our memories</button><button id="finale-return" class="button button--glass">Back to our island <span>↗</span></button></div>
+    </section>
+
+    <dialog id="settings-dialog" class="dialog">
+      <form method="dialog" class="dialog-inner" id="settings-form">
+        <div class="dialog-heading"><div><p class="eyebrow">MAKE YOURSELF AT HOME</p><h2 id="settings-title">Make it yours</h2></div><button class="icon-button" value="close" aria-label="Close settings">×</button></div>
+        <div class="settings-grid">
+          <label for="music-volume">Music <span>♫</span><input id="music-volume" type="range" min="0" max="1" step="0.05" /></label>
+          <label for="effects-volume">Little sounds <span>♬</span><input id="effects-volume" type="range" min="0" max="1" step="0.05" /></label>
+          <label for="camera-sensitivity">Look sensitivity <span>↔</span><input id="camera-sensitivity" type="range" min="0.3" max="2" step="0.1" /></label>
+          <label for="joystick-size">Joystick size <span>◉</span><input id="joystick-size" type="range" min="0.8" max="1.3" step="0.05" /></label>
+          <label for="graphics-quality">Little details<select id="graphics-quality"><option value="low">Battery friendly</option><option value="high">A little more magic</option></select></label>
+          <label for="character-select">Play as<select id="character-select"><option value="girl">Girl</option><option value="boy">Boy</option></select></label>
+          <label for="language">Language<select id="language"><option value="hi">हिंग्लिश</option><option value="en">English</option></select></label>
+        </div>
+        <label class="check-setting"><input id="mute-toggle" type="checkbox" /><span>Mute all sound</span></label>
+        <label class="check-setting"><input id="reduced-motion" type="checkbox" /><span>Keep movement & effects gentle</span></label>
+        <div class="settings-actions"><button id="midnight-preview" type="button" class="button button--primary">Preview our midnight ✦</button><button id="replay-trailer" type="button" class="button button--subtle">Replay our intro</button></div>
+        <div class="keyboard-help" id="keyboard-help"><strong>On your keyboard</strong><span>WASD / Arrows move · drag to look · E interact<br>Space jump · C camera · V view · Esc return<br>Balloon: W/A/S/D or arrows move · R up · Q down</span></div>
+        <details class="asset-notes"><summary>Made with love, and a little help</summary><p>Realistic avatars & shared animations: Microsoft Rocketbox (MIT), optimized by rocketbox-threejs (MIT). Island, music and original animation accents made for Shubhiii. Full notices in ASSET_LICENSES.md.</p></details>
+        <button id="reset-save" type="button" class="text-button danger">Reset my little world</button>
+        <button id="settings-done" class="button button--dark" value="close" data-testid="settings-done">Back to us <span aria-hidden="true">→</span></button>
+      </form>
+    </dialog>
+
+    <dialog id="gallery-dialog" class="dialog">
+      <div class="dialog-inner">
+        <div class="dialog-heading"><div><p class="eyebrow">THE LITTLE THINGS I KEEP</p><h2>Our memories</h2></div><button id="gallery-close" class="icon-button" aria-label="Close gallery">×</button></div>
+        <div id="gallery-content" class="gallery-grid"></div>
+        <p id="gallery-empty" class="empty-state">No photos yet. Somewhere out there, a lovely little moment is waiting.</p>
+      </div>
+    </dialog>
+
+    <dialog id="help-dialog" class="dialog dialog--small">
+      <div class="dialog-inner"><div class="dialog-heading"><h2 id="help-title">A little guide</h2><button id="help-close" class="icon-button" aria-label="Close guide">×</button></div><div class="guide-list" id="help-content"><div><span>◎</span><p><strong>Take a wander</strong><small>Left joystick / WASD. Drag the other side to look around.</small></p></div><div><span>♡</span><p><strong>Do it together</strong><small>Walk near a glowing spot or choose a place on the island map.</small></p></div><div><span>▣</span><p><strong>Keep the moment</strong><small>C / Capture opens your camera. Photos stay on this device.</small></p></div><div><span>◉</span><p><strong>See through each other's eyes</strong><small>V / POV changes your view. Boy and Girl, always together.</small></p></div></div></div>
+    </dialog>
+
+    <div id="travel-overlay" hidden><span>On our way to a little memory…</span></div>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

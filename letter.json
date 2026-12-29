@@ -1,0 +1,15 @@
+{
+  "title": "For my favourite person",
+  "typingMs": 32,
+  "lines": [
+    { "text": "Hi Shubhiii,", "pauseMs": 600 },
+    { "text": "Is saal ki sabse khoobsurat baat tum ho.", "pauseMs": 650 },
+    { "text": "Tumhare saath chhoti si baatein bhi yaadein ban jaati hain.", "pauseMs": 700 },
+    { "text": "Naye saal mein aur hansi, aur lambi baatein, aur saath chahiye.", "pauseMs": 700 },
+    { "text": "Aaj ka ye chhota sa island tumhare liye hai.", "pauseMs": 650 },
+    { "text": "Har khushi mein, har dua mein, tum ho.", "pauseMs": 800 },
+    { "text": "Happy New Year, meri Shubhiii.", "pauseMs": 850 }
+  ],
+  "signOff": "Hamesha tumhara,",
+  "signature": "shubham"
+}

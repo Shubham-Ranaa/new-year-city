@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+let html=fs.readFileSync('index.html','utf8');
+html=html.replace(/(<dialog id="settings-dialog"[\s\S]*?)<h2(?: id="settings-title")?>[^<]*<\/h2>/, '$1<h2 id="settings-title">Make it yours</h2>');
+if(!html.includes('id="character-select"'))html=html.replace('<label for="language">','<label for="character-select">Play as<select id="character-select"><option value="girl">Girl</option><option value="boy">Boy</option></select></label>\n          <label for="language">Language');
+html=html.replace(/<select id="character-select">[\s\S]*?<\/select>/, '<select id="character-select"><option value="girl">Girl</option><option value="boy">Boy</option></select>');
+html=html.replace('<div class="guide-list">','<div class="guide-list" id="help-content">');
+html=html.replace('href="/favicon.svg"','href="./favicon.svg"');
+for(const check of ['id="settings-title"','id="character-select"','id="help-title"','id="help-content"','value="girl"','value="boy"'])if(!html.includes(check))throw new Error(`Missing markup ${check}`);
+fs.writeFileSync('index.html',html);
+console.log('Settings markup verified.');
