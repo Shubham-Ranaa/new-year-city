@@ -85,6 +85,7 @@ export class ReactionSystem {
     this.history = [];
     this.sequence = 0;
     this.floats = new Set();
+    this.onPerform = null;
   }
 
   attach(characters) {
@@ -120,6 +121,7 @@ export class ReactionSystem {
         : settle;
     this.characters?.performReaction?.(actorId, spec.id, { duration });
     this.spawnFloat(actorId, spec, role);
+    this.onPerform?.(actorId, spec, role);
     if (role !== 'return') this.audio?.effect?.(spec.sound);
   }
 

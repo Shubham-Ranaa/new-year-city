@@ -3,6 +3,7 @@ import { clamp, worldToMap } from './worldMath.js';
 import { ACTIVITY_COPY } from './localization.js';
 import { applyPersonalization } from './personalization.js';
 import { REACTIONS, REACTION_ORDER, reactionLabel } from './reactions.js';
+import { CHAT_QUICK } from './chat.js';
 
 const text=(node,value)=>{if(node)node.textContent=value;};
 const LABELS={
@@ -25,7 +26,7 @@ export class UI {
   setScreen(screen='roam'){
     this.screens.forEach((id)=>{this.$(id).hidden=true;});
     if(['loading','welcome','trailer','character'].includes(screen))this.$(`${screen==='loading'?'boot':screen}-screen`).hidden=false;
-    this.$('hud').hidden=!['roam','activity','photo'].includes(screen);const dock=this.$('reaction-dock');if(dock)dock.hidden=screen!=='roam';this.currentScreen=screen;document.body.dataset.screen=screen;
+    this.$('hud').hidden=!['roam','activity','photo'].includes(screen);const dock=this.$('reaction-dock');if(dock)dock.hidden=screen!=='roam';if(screen!=='roam'){const chat=this.$('chat-panel');if(chat)chat.hidden=true;const toggle=this.$('chat-toggle');if(toggle){toggle.classList.remove('is-open');toggle.setAttribute('aria-expanded','false');}document.body.classList.remove('is-chatting');}this.currentScreen=screen;document.body.dataset.screen=screen;
   }
   setProgress(amount,value){this.progress=clamp(amount,0,1);const bar=this.$('loading-progress');bar.setAttribute('aria-valuenow',Math.round(this.progress*100));bar.querySelector('span').style.width=`${this.progress*100}%`;if(value)text(this.$('loading-status'),value);}
   ready(canResume=false){this.canResume=canResume;this.$('start-button').disabled=false;this.setProgress(1,document.documentElement.lang==='en'?'Our little island is ready.':'Hamara chhota sa island taiyaar hai.');this.applyLanguage(this.language||document.documentElement.lang);}
@@ -75,6 +76,7 @@ export class UI {
     const girlMarker=this.$('map-girl');if(girlMarker)girlMarker.ariaLabel=lang==='hi'?`${girlName} ki live location`:`${girlName}'s live location`;
     const boyMarker=this.$('map-boy');if(boyMarker)boyMarker.ariaLabel=lang==='hi'?'Boy ki live location':"Boy's live location";
     this.applyReactionCopy(lang,girlName);
+    this.applyChatCopy(lang,girlName);
     this.$('camera-button').disabled=this.mode==='photo'||Boolean(this.currentActivity);this.$('pov-button').disabled=this.$('camera-button').disabled;this.$('jump-button').disabled=this.$('camera-button').disabled;
     for(const [mode,textLabel]of[['roam',this.names.tagline],['photo',lang==='hi'?'Is pal ko hamesha ke liye':'Stay in this little moment.']])this.setLocation(textLabel);
     applyPersonalization(this.root,this,this.names);
@@ -134,6 +136,52 @@ export class UI {
     const status=this.$('reaction-status');if(status){status.hidden=true;status.classList.remove('is-live');status.textContent='';}
     this.root.querySelectorAll('.reaction-button.is-live').forEach((button)=>button.classList.remove('is-live'));
   }
+  applyChatCopy(lang,girlName=this.names?.girlfriend??CONTENT.girlfriend){
+    const hi=lang==='hi';const panel=this.$('chat-panel');if(!panel)return;
+    const boyRaw=this.names?.sender??'Shubham';const boyName=boyRaw.charAt(0).toUpperCase()+boyRaw.slice(1);
+    text(this.$('chat-title'),hi?'Live chat':'Live chat');
+    const toggle=this.$('chat-toggle');
+    if(toggle){toggle.ariaLabel=hi?'Live chat kholen':'Open live chat';toggle.title=hi?'Live chat kholen':'Open live chat';text(toggle.querySelector('[data-chat-label]'),'Chat');}
+    const close=this.$('chat-close');if(close){close.ariaLabel=hi?'Chat band karein':'Close chat';close.title=hi?'Chat band karein':'Close chat';}
+    const input=this.$('chat-input');if(input){input.placeholder=hi?'Kuch pyaara likho…':'Write something sweet…';input.ariaLabel=hi?'Sandeh likhein':'Message';}
+    const send=this.$('chat-send');if(send){send.ariaLabel=hi?'Bhejo':'Send';send.title=hi?'Bhejo':'Send';}
+    text(this.$('chat-empty'),hi?'Abhi koi baat nahi — pehla message tum bhejo ♥':'No words yet — send the first message ♥');
+    const quick=CHAT_QUICK[hi?'hi':'en'];
+    for(const [index,button] of [...this.root.querySelectorAll('[data-chat-quick]')].entries()){
+      const value=quick[index]??button.textContent;button.textContent=value;button.dataset.chatQuick=value;button.ariaLabel=hi?`Bhejo: ${value}`:`Send: ${value}`;
+    }
+    this.chatCopy={hi,girlName,boyName};
+  }
+  setChatOpen(open){
+    const panel=this.$('chat-panel');if(!panel)return;
+    panel.hidden=!open;document.body.classList.toggle('is-chatting',open);
+    const toggle=this.$('chat-toggle');if(toggle){toggle.classList.toggle('is-open',open);toggle.setAttribute('aria-expanded',String(open));}
+    if(open){const input=this.$('chat-input');if(input){try{input.focus({preventScroll:true});}catch{input.focus();}}this.scrollChatToEnd();}
+    else{const input=this.$('chat-input');input?.blur?.();}
+  }
+  appendChatMessage(message){
+    const list=this.$('chat-messages');if(!list||!message)return;
+    const empty=this.$('chat-empty');if(empty)empty.hidden=true;
+    const row=document.createElement('div');row.className='chat-message';row.dataset.from=message.from;row.dataset.messageId=String(message.id);row.dataset.reply=message.reply?'true':'false';
+    const who=document.createElement('span');who.className='chat-message__who';who.textContent=this.reactionName(message.from);
+    const body=document.createElement('span');body.className='chat-message__text';body.textContent=message.text;
+    row.append(who,body);list.append(row);
+    while(list.querySelectorAll('.chat-message').length>24)list.querySelector('.chat-message')?.remove();
+    this.scrollChatToEnd();
+  }
+  setChatTyping(actorId){
+    const row=this.$('chat-typing');if(!row)return;
+    if(!actorId){row.hidden=true;row.textContent='';return;}
+    const hi=this.chatCopy?.hi??this.language==='hi';const name=this.reactionName(actorId);
+    const girl=actorId==='girl';
+    row.hidden=false;row.textContent=hi?`${name} ${girl?'likh rahi hai':'likh raha hai'}…`:`${name} is typing…`;
+  }
+  setChatUnread(count){
+    const toggle=this.$('chat-toggle');if(!toggle)return;
+    toggle.classList.toggle('has-unread',count>0);
+    if(count>0)toggle.dataset.unread=String(count);else delete toggle.dataset.unread;
+  }
+  scrollChatToEnd(){const list=this.$('chat-messages');if(list)list.scrollTop=list.scrollHeight;}
   dispose(){this.listeners.forEach((off)=>off());clearTimeout(this.toastTimer);clearTimeout(this.reactionTimer);}
   activityCaption(kind){return (PHRASES[this.language]??PHRASES.en)[kind]??'A little moment. Just for us.';}
 }

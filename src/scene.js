@@ -159,6 +159,7 @@ export function createScene(container, settings) {
   const postfx = post ? post.diagnostics() : { enabled: false, reason: 'hdr-unsupported', passes: 0 };
   const engine = {
     scene, camera, renderer, resize, applyQuality, renderStats, postfx, shadows, ibl,
+    get night() { return night; },
     get water() { return water.diagnostics(); },
     get waterUniforms() { return waterUniforms; },
     render(deltaTime = 0) {

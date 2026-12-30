@@ -116,6 +116,20 @@ Tests cover pure world geometry, actual clock/letter/balloon/boat timing helpers
 
 `window.__island.getState().ibl` reports `{ enabled, source, size, intensity, night, prefiltered }`. Verify with `node scripts/verify-ibl.mjs` while the server is running: it captures desktop low/high + mobile screenshots, a tilted sky-facing shot, and pixel-diffs them against the pre-IBL AO screenshots.
 
+### Ambient particles and reaction bursts
+
+`src/particles.js` adds four point-sprite layers (4 draw calls in total, sharing two shaders) that bring the island to life on both mobile and desktop:
+
+- **Fireflies:** warm HDR specks (110 low / 190 high) wandering over the lawns and trees with a blinking glow; brightness ramps up as night falls (`fireflyAlpha`).
+- **Petals:** soft rotating petals (72 low / 130 high) falling from tree canopies and drifting over the plaza; each respawns above a canopy once it reaches the ground.
+- **Dust motes:** fine sunlit sparkles (110 low / 170 high) floating in the air around town; stronger in the sunset light, dimmer at midnight.
+- **Reaction bursts:** sending a live reaction (heart/smile/sparkle/dance) spawns a short HDR burst at the sender's head through the `ReactionSystem.onPerform` hook, tinted per reaction; companion replies spawn smaller bursts.
+- Point sizes are specified in world metres and scaled by the drawing-buffer height, so they read the same on phones and desktops. Reduced motion slows their drift instead of hiding them; `?particles=off` hides every layer for same-build A/B screenshots.
+
+`window.__island.getState().particles` reports `{ mode, quality, layers, draws, fireflies, petals, motes, bursts, burstMax, capacity }`. Verify with `node scripts/verify-particles.mjs` while the server is running (desktop low/high, mobile low, reaction burst, and a `?particles=off` pixel diff saved to `test-results/particles-verification.json`).
+
+**Measured (Chromium software rendering, 1024×640, low):** same-run particle layers off vs on — **4.1% of pixels changed** (mean absolute luminance diff 3.81, 3.1% brighter from glowing particles). Four particle draws total; desktop low 110 fireflies / 72 petals / 110 motes, high 190 / 130 / 170. A `react('heart')` spawns 26 burst particles at the character's head.
+
 ### Gerstner ocean, planar reflection and flow-map foam
 
 The ocean (`src/water.js`) is a living surface on both mobile and desktop:

@@ -107,10 +107,33 @@
           <button type="button" id="reaction-smile" class="reaction-button reaction-button--smile" data-reaction="smile" data-testid="reaction-smile" aria-label="Send a smile"><span class="reaction-button__glyph" aria-hidden="true">☺</span><small data-reaction-label>Smile</small></button>
           <button type="button" id="reaction-sparkle" class="reaction-button reaction-button--sparkle" data-reaction="sparkle" data-testid="reaction-sparkle" aria-label="Send a sparkle"><span class="reaction-button__glyph" aria-hidden="true">✦</span><small data-reaction-label>Sparkle</small></button>
           <button type="button" id="reaction-dance" class="reaction-button reaction-button--dance" data-reaction="dance" data-testid="reaction-dance" aria-label="Send a dance"><span class="reaction-button__glyph" aria-hidden="true">♪</span><small data-reaction-label>Dance</small></button>
+          <button type="button" id="chat-toggle" class="chat-toggle" data-testid="chat-toggle" aria-controls="chat-panel" aria-expanded="false" aria-label="Open live chat"><span class="chat-toggle__glyph" aria-hidden="true">💬</span><small data-chat-label>Chat</small></button>
         </div>
         <span id="reaction-status" class="reaction-status" role="status" aria-live="polite" hidden></span>
       </div>
       <div id="reaction-layer" class="reaction-layer" aria-hidden="true"></div>
+
+      <section id="chat-panel" class="chat-panel" aria-labelledby="chat-title" hidden>
+        <header class="chat-panel__header">
+          <div class="chat-panel__heading"><span class="chat-panel__kicker">LIVE CHAT</span><strong id="chat-title">Live chat</strong></div>
+          <button type="button" id="chat-close" class="chat-close" data-testid="chat-close" aria-label="Close chat">×</button>
+        </header>
+        <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions text">
+          <p id="chat-empty" class="chat-empty">No words yet — send the first message ♥</p>
+        </div>
+        <p id="chat-typing" class="chat-typing" aria-live="polite" hidden></p>
+        <div class="chat-quick" id="chat-quick" aria-label="Quick messages">
+          <button type="button" data-chat-quick="Hi 👋">Hi 👋</button>
+          <button type="button" data-chat-quick="Love you ♥">Love you ♥</button>
+          <button type="button" data-chat-quick="Miss you">Miss you</button>
+          <button type="button" data-chat-quick="Good night">Good night</button>
+        </div>
+        <form id="chat-form" class="chat-form" autocomplete="off">
+          <input id="chat-input" class="chat-input" type="text" name="message" maxlength="160" placeholder="Write something sweet…" aria-label="Message" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" data-testid="chat-input" />
+          <button type="submit" id="chat-send" class="chat-send" aria-label="Send" data-testid="chat-send"><span aria-hidden="true">➤</span></button>
+        </form>
+      </section>
+      <div id="chat-layer" class="chat-layer" aria-hidden="true"></div>
 
       <div class="story-prompt">
         <span class="eyebrow">TONIGHT IS OURS</span>
