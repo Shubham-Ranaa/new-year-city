@@ -67,7 +67,7 @@
       <header class="game-header">
         <div class="brand-chip"><span class="brand-chip__star" aria-hidden="true">✧</span><div><strong>Our little island</strong><span>A New Year for two</span></div></div>
         <div class="header-actions">
-          <span id="live-chip" class="live-chip" role="status" aria-live="polite" data-testid="live-chip" data-status="offline" aria-label="Akele"><i class="live-chip__dot" aria-hidden="true"></i><span id="live-chip-label" class="live-chip__label">Akele</span></span>
+          <button type="button" id="live-button" class="live-chip" data-testid="live-button" aria-haspopup="dialog" aria-controls="live-panel" aria-expanded="false" title="Saath khelo"><i class="live-chip__dot" aria-hidden="true"></i><span class="live-chip__label">Saath khelo</span></button>
           <button id="help-button" class="icon-button" aria-label="Controls help" title="Controls help">?</button>
           <button id="gallery-button" class="icon-button" aria-label="Open photo gallery" title="Photo gallery">▧</button>
           <button id="settings-button" class="icon-button" aria-label="Settings" title="Settings">⚙</button>
@@ -135,6 +135,36 @@
         </form>
       </section>
       <div id="chat-layer" class="chat-layer" aria-hidden="true"></div>
+
+      <section id="live-panel" class="live-panel" role="dialog" aria-modal="false" aria-labelledby="live-title" hidden>
+        <header class="live-panel__header">
+          <div class="live-panel__heading"><span class="live-panel__kicker">PLAY TOGETHER</span><strong id="live-title">Saath khelo</strong></div>
+          <button type="button" id="live-close" class="chat-close" data-testid="live-close" aria-label="Close play together">×</button>
+        </header>
+        <p id="live-status" class="live-status" role="status" aria-live="polite" data-status="offline">Playing solo — create a room or enter your partner’s code.</p>
+        <div id="live-solo" class="live-section">
+          <p class="live-hint">Create a room and send the code (or link) to your partner — both of you on the same island, live.</p>
+          <button type="button" id="live-create" class="button button--primary live-create" data-testid="live-create">Room banao</button>
+          <form id="live-join-form" class="live-join" autocomplete="off">
+            <input id="live-code" class="live-code" type="text" name="code" maxlength="8" placeholder="Code" aria-label="Room code" autocapitalize="characters" autocomplete="off" />
+            <button type="submit" id="live-join" class="button button--glass live-join__submit">Join</button>
+          </form>
+        </div>
+        <div id="live-waiting" class="live-section" hidden>
+          <span class="live-waiting__label">Room code — partner ko bhejo:</span>
+          <strong id="live-code-value" class="live-code-value" aria-live="polite">····</strong>
+          <input id="live-link" class="live-link" type="text" readonly aria-label="Invite link" />
+          <button type="button" id="live-copy" class="button button--glass live-copy">Link copy karo</button>
+        </div>
+        <div id="live-paired" class="live-section" hidden>
+          <p id="live-partner" class="live-partner"></p>
+          <p class="live-hint">You are both on the island now — wander, chat and send reactions together.</p>
+        </div>
+        <footer class="live-actions">
+          <button type="button" id="live-retry" class="button button--glass" hidden>Phir try karo</button>
+          <button type="button" id="live-leave" class="button button--glass" hidden>Room chhodo</button>
+        </footer>
+      </section>
 
       <div class="story-prompt">
         <span class="eyebrow">TONIGHT IS OURS</span>

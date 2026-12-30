@@ -9,6 +9,50 @@
 export const ACTOR_IDS = Object.freeze(['girl', 'boy']);
 export const REACTION_KINDS = Object.freeze(['heart', 'smile', 'sparkle', 'dance']);
 export const CHAT_MAX_LENGTH = 160;
+export const ROOM_CODE_LENGTH = 4;
+/** Readable room codes: no 0/1/O/I look-alikes. */
+export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateRoomCode(random = Math.random) {
+  let code = '';
+  for (let index = 0; index < ROOM_CODE_LENGTH; index += 1) {
+    const roll = Math.min(0.999999, Math.max(0, Number(random()) || 0));
+    code += ROOM_CODE_ALPHABET[Math.floor(roll * ROOM_CODE_ALPHABET.length)];
+  }
+  return code;
+}
+
+export function normalizeRoomCode(raw) {
+  if (raw === null || raw === undefined) return '';
+  return String(raw).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+export function isValidRoomCode(code) {
+  return typeof code === 'string' && code.length === ROOM_CODE_LENGTH && /^[A-Z0-9]+$/.test(code);
+}
+
+/** Read ?room=CODE from a full URL or a query string. Returns '' when missing or malformed. */
+export function roomCodeFromUrl(value) {
+  if (typeof value !== 'string' || !value) return '';
+  let query = value;
+  const queryIndex = query.indexOf('?');
+  if (queryIndex >= 0) query = query.slice(queryIndex + 1);
+  const hashIndex = query.indexOf('#');
+  if (hashIndex >= 0) query = query.slice(0, hashIndex);
+  if (!query) return '';
+  let raw = '';
+  try { raw = new URLSearchParams(query).get('room') ?? ''; } catch { return ''; }
+  const code = normalizeRoomCode(raw);
+  return isValidRoomCode(code) ? code : '';
+}
+
+/** Build the shareable invite link: <origin><pathname>?room=CODE */
+export function shareLink(origin, pathname = '/', code = '') {
+  const base = String(origin ?? '').replace(/\/+$/, '');
+  const path = String(pathname || '/').startsWith('/') ? String(pathname || '/') : `/${pathname}`;
+  const room = normalizeRoomCode(code);
+  return `${base}${path}${isValidRoomCode(room) ? `?room=${room}` : ''}`;
+}
 export const REMOTE_POSES = Object.freeze([
   'roam', 'walk', 'run', 'jump', 'swim', 'idle', 'idle_breathe', 'idle_look_around',
   'talk', 'wave', 'dance', 'sit_chair_idle', 'ride',
