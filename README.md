@@ -116,6 +116,18 @@ Tests cover pure world geometry, actual clock/letter/balloon/boat timing helpers
 
 `window.__island.getState().ibl` reports `{ enabled, source, size, intensity, night, prefiltered }`. Verify with `node scripts/verify-ibl.mjs` while the server is running: it captures desktop low/high + mobile screenshots, a tilted sky-facing shot, and pixel-diffs them against the pre-IBL AO screenshots.
 
+### Colour grading and night falls
+
+`src/grade.js` adds a cinematic colour grade pass and `src/tower.js` drives the world through a real New Delhi day/night cycle:
+
+- **Colour grade (`grade` ShaderPass):** sits between god rays and output in the linear HDR chain (`render → ao → bloom → godrays → grade → output`). It applies saturation around linear luminance, a gentle S-curve contrast around the 0.18 pivot, warm-highlight / cool-shadow split toning that follows `night`, a subtle cool night cast, and an aspect-aware vignette that darkens corners while leaving the centre untouched. `low`: saturation 1.16, contrast 1.10, vignette 0.34, warmth 0.075; `high`: 1.22 / 1.14 / 0.40 / 0.09. `?grade=off` (or `engine.setGrade(false)`) disables the pass for same-build A/B screenshots.
+- **Night falls:** the target night factor is no longer a fixed dusk value. `nightfallTarget(now)` interpolates `NIGHTFALL_KEYS` in Asia/Kolkata local time — bright afternoon (~0.30), golden hour, night falling through the evening (≈0.46 at 17:00 → 0.58 at 18:30 → 0.70 at 19:45 → 0.84 at 21:00), deep night around midnight (~0.95), then dawn. The engine still lerps smoothly toward this target, so the sky, sun, stars, fog, IBL, water, fireflies, halos, god rays and colour grade all darken together as night falls. Phases: `day`, `night-falls`, `night`, `dawn`. `?nightfall=<0..1>` pins the target for A/B screenshots/tests.
+- The midnight finale keeps overriding toward deep night (`max(0.93, environmentNight)`), and the trailer stays at its fixed dusk (0.42).
+
+`window.__island.getState()` exposes `nightfall` (`hour`, `night`, `phase`, `override`, `target`, `current`) and `postfx.grade` (`enabled`, `night`, `saturation`, `contrast`, `vignette`, `warmth`, `aspect`, `quality`). Verify with `node scripts/verify-grade.mjs` while the server is running (grade off/on diff, afternoon vs deep night, high, mobile; report in `test-results/grade-verification.json`).
+
+**Measured (Chromium software rendering, 1024×640, low, spawn view):** grade off vs on — **24.7% of pixels changed**, mean absolute luminance diff 7.10, 24.8% darker (vignette + S-curve); afternoon (`?nightfall=0.32`) vs deep night (`?nightfall=0.95`) — **85.9% of pixels changed**, **87.3% darker**, mean luminance 134.27 → 101.09; god-ray strength drops 0.76 → 0.29 toward midnight. Night lighting was also deepened slightly (sun 4.4 − 2.7×night, IBL base 0.54 + (1−night)×0.58) so deep night reads as cool blue with warm glowing windows instead of dusk.
+
 ### God rays, volumetric lamp halos and shoreline mist
 
 `src/atmosphere.js` adds the air itself — rays, halos and mist — on both mobile and desktop:

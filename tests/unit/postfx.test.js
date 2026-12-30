@@ -64,8 +64,8 @@ describe('ground-truth ambient occlusion configuration', () => {
     expect(aoProfile('unknown')).toEqual(aoProfile('low'));
   });
 
-  it('keeps the page pipeline order render → AO → bloom → god rays → tone-mapped output on a half-float MSAA target', () => {
-    expect(POSTFX_PASS_ORDER).toEqual(['render', 'ao', 'bloom', 'godrays', 'output']);
+  it('keeps the page pipeline order render → AO → bloom → god rays → grade → tone-mapped output on a half-float MSAA target', () => {
+    expect(POSTFX_PASS_ORDER).toEqual(['render', 'ao', 'bloom', 'godrays', 'grade', 'output']);
     expect(HDR_MSAA_SAMPLES).toBeGreaterThanOrEqual(2);
     expect(HDR_MSAA_SAMPLES).toBeLessThanOrEqual(4);
   });

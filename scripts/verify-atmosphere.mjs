@@ -105,7 +105,7 @@ try {
   await page.screenshot({ path: 'test-results/screenshots/atmosphere-desktop-low.png', timeout: 240000 });
   console.log('DESKTOP_LOW', JSON.stringify(report.desktopLow.state.atmosphere), JSON.stringify(report.desktopLow.state.godrays));
   assert.equal(report.desktopLow.errors.length, 0, desktop.errors.join('\n'));
-  assert.equal(report.desktopLow.state.passOrder.join(','), 'render,ao,bloom,godrays,output');
+  assert.equal(report.desktopLow.state.passOrder.join(','), 'render,ao,bloom,godrays,grade,output');
   assert.equal(report.desktopLow.state.atmosphere?.enabled, true);
   assert.equal(report.desktopLow.state.atmosphere?.halos.count, 20);
   assert.ok(report.desktopLow.state.atmosphere?.mist.count > 0);

@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { ATMOSPHERE_PROFILES, GOD_RAYS_SHADER } from './atmosphere.js';
+import { GRADE_SHADER, applyGradeProfile, gradeProfile, gradeDiagnostics, setGradeNight as applyGradeNight, setGradeAspect } from './grade.js';
 
 /**
  * Post-processing profile for the emissive / night-glow pass.
@@ -60,7 +61,7 @@ export const AO_PROFILES = Object.freeze({
   }),
 });
 
-export const POSTFX_PASS_ORDER = Object.freeze(['render', 'ao', 'bloom', 'godrays', 'output']);
+export const POSTFX_PASS_ORDER = Object.freeze(['render', 'ao', 'bloom', 'godrays', 'grade', 'output']);
 
 /** MSAA samples for the HDR scene target; keeps edges smooth after bypassing direct-to-screen AA. */
 export const HDR_MSAA_SAMPLES = 2;
@@ -155,7 +156,7 @@ export function summarizeRenderStats(sceneStats, totals) {
  * Build the HDR render + ambient occlusion + bloom + output chain.
  * Works with the existing WebGLRenderer settings (ACES tone mapping, sRGB output).
  */
-export function createPostFX(renderer, scene, camera, { width, height, pixelRatio = renderer.getPixelRatio(), quality = 'low' } = {}) {
+export function createPostFX(renderer, scene, camera, { width, height, pixelRatio = renderer.getPixelRatio(), quality = 'low', gradeMode = 'on' } = {}) {
   if (!supportsHDRPostFX(renderer)) return null;
   const safeWidth = Math.max(1, Math.round(width));
   const safeHeight = Math.max(1, Math.round(height));
@@ -195,8 +196,13 @@ export function createPostFX(renderer, scene, camera, { width, height, pixelRati
     ao: aoPass,
     bloom: new UnrealBloomPass(new THREE.Vector2(safeWidth, safeHeight), profile.strength, profile.radius, profile.threshold),
     godrays: new ShaderPass(GOD_RAYS_SHADER),
+    grade: new ShaderPass(GRADE_SHADER),
     output: new OutputPass(),
   };
+  // Colour-grade pass: cinematic saturation/contrast/split-tone/vignette.
+  passes.grade.enabled = gradeMode !== 'off';
+  applyGradeProfile(passes.grade, gradeProfile(quality));
+  setGradeAspect(passes.grade, safeWidth, safeHeight);
   // God-rays pass: warm screen-space shafts from the projected sun in linear HDR.
   const initialGodRays = ATMOSPHERE_PROFILES[qualityKey(quality)].godRays;
   passes.godrays.material.defines.SAMPLES = initialGodRays.samples;
@@ -256,7 +262,18 @@ export function createPostFX(renderer, scene, camera, { width, height, pixelRati
     passes.godrays.uniforms.uThreshold.value = nextGodRays.threshold;
     passes.godrays.uniforms.uBandTop.value = nextGodRays.bandTop;
     passes.godrays.uniforms.uWeight.value = nextGodRays.weight;
+    applyGradeProfile(passes.grade, gradeProfile(key));
     applyAOSize();
+  }
+
+  /** Update the night factor (0 = dusk, 1 = deep night) driving the grade split-tone. */
+  function setGradeNight(night = 0.58) {
+    applyGradeNight(passes.grade, night);
+  }
+
+  /** Enable/disable the colour-grade pass at runtime (same-build A/B checks). */
+  function setGrade(enabled) {
+    passes.grade.enabled = Boolean(enabled);
   }
 
   /** Update the sun position (screen UV) and intensity for this frame's god rays. */
@@ -273,6 +290,7 @@ export function createPostFX(renderer, scene, camera, { width, height, pixelRati
       composer.setPixelRatio(nextPixelRatio);
     }
     composer.setSize(w, h);
+    setGradeAspect(passes.grade, w, h);
     applyAOSize();
   }
 
@@ -295,6 +313,7 @@ export function createPostFX(renderer, scene, camera, { width, height, pixelRati
     passes.ao.dispose();
     passes.bloom.dispose();
     passes.godrays.dispose();
+    passes.grade.dispose();
     passes.output.dispose();
     composer.dispose();
     hdrTarget.dispose();
@@ -328,6 +347,7 @@ export function createPostFX(renderer, scene, camera, { width, height, pixelRati
         strength: passes.godrays.uniforms.uStrength.value,
         sunScreen: passes.godrays.uniforms.uSunScreen.value.toArray().map((n) => +n.toFixed(3)),
       },
+      grade: gradeDiagnostics(passes.grade, { enabled: passes.grade.enabled !== false, quality: currentQuality }),
       passes: composer.passes.length,
       passOrder: [...POSTFX_PASS_ORDER],
       hdr: true,
@@ -344,6 +364,8 @@ export function createPostFX(renderer, scene, camera, { width, height, pixelRati
     setQuality,
     setSize,
     setGodRays,
+    setGradeNight,
+    setGrade,
     dispose,
     diagnostics,
     get stats() { return lastStats; },

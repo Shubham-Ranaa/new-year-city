@@ -10,6 +10,7 @@ import {
 } from './environment.js';
 import { createWater } from './water.js';
 import { createAtmosphere, requestedAtmosphereMode, sunScreenState } from './atmosphere.js';
+import { requestedGradeMode } from './grade.js';
 
 export const SHADOW_PROFILES = Object.freeze({
   low: Object.freeze({ mapSize: 1024 }),
@@ -126,6 +127,7 @@ export function createScene(container, settings) {
   const initialPixelRatio = Math.min(devicePixelRatio || 1, settings.quality === 'high' ? 2 : 1.5);
   const post = createPostFX(renderer, scene, camera, {
     width: innerWidth, height: innerHeight, pixelRatio: initialPixelRatio, quality: settings.quality,
+    gradeMode: requestedGradeMode(),
   });
 
   const shadows = { enabled: true, type: 'PCFSoftShadowMap', mapSize: SHADOW_PROFILES.low.mapSize, quality: 'low' };
@@ -172,6 +174,7 @@ export function createScene(container, settings) {
     get waterUniforms() { return waterUniforms; },
     get atmosphere() { return atmosphere.diagnostics(); },
     setAtmosphere(enabled) { atmosphere.setEnabled(enabled); },
+    setGrade(enabled) { post?.setGrade(enabled); },
     render(deltaTime = 0) {
       // Planar reflection is rendered before the beauty/post chain; info resets
       // afterwards so draw-call statistics still describe the main scene pass.
@@ -202,7 +205,7 @@ export function createScene(container, settings) {
       sun.color.copy(sunDay).lerp(sunNight, night);
       // Strong directional key; the baked IBL probe now provides most ambient
       // light, so hemisphere fill is reduced to keep shadows/contact readable.
-      sun.intensity = 4.4 - night * 1.9;
+      sun.intensity = 4.4 - night * 2.7;
       hemisphere.intensity = 0.42 - night * 0.12;
       if (environment) {
         const intensity = environmentIntensity(night);
@@ -213,6 +216,7 @@ export function createScene(container, settings) {
       scene.fog.color.copy(fogDay).lerp(fogNight, night);
       waterUniforms.uFog.value.copy(scene.fog.color);
       atmosphere.update(dt, elapsed, night, reducedMotion);
+      post?.setGradeNight(night);
       stars.rotation.y = reducedMotion ? 0 : elapsed * 0.0007;
     },
     dispose() {

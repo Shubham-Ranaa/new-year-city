@@ -38,7 +38,7 @@ describe('atmosphere profiles and query flag', () => {
   });
 
   it('keeps god rays between bloom and tone-mapped output', () => {
-    expect(POSTFX_PASS_ORDER).toEqual(['render', 'ao', 'bloom', 'godrays', 'output']);
+    expect(POSTFX_PASS_ORDER).toEqual(['render', 'ao', 'bloom', 'godrays', 'grade', 'output']);
     expect(GOD_RAYS_SHADER.fragmentShader).toContain('uSunScreen');
     expect(GOD_RAYS_SHADER.fragmentShader).toContain('SAMPLES');
     expect(GOD_RAYS_SHADER.uniforms.tDiffuse).toBeTruthy();

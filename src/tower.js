@@ -40,6 +40,72 @@ export function countdownState(now = new Date()) {
   };
 }
 
+/**
+ * Night-fall curve across the New Delhi day: [local hour, night factor 0..1].
+ * Bright afternoon → golden hour → night falls through the evening → deep
+ * night around midnight → dawn. Shared with the clock so the island follows
+ * the real time of day.
+ */
+export const NIGHTFALL_KEYS = Object.freeze([
+  Object.freeze([0, 0.95]),
+  Object.freeze([2.5, 0.93]),
+  Object.freeze([4.75, 0.88]),
+  Object.freeze([6.25, 0.6]),
+  Object.freeze([7.75, 0.36]),
+  Object.freeze([12, 0.3]),
+  Object.freeze([15.5, 0.36]),
+  Object.freeze([17, 0.46]),
+  Object.freeze([18.5, 0.58]),
+  Object.freeze([19.75, 0.7]),
+  Object.freeze([21, 0.84]),
+  Object.freeze([22.5, 0.9]),
+  Object.freeze([24, 0.95]),
+]);
+
+export const NIGHTFALL_PHASES = Object.freeze(['day', 'dawn', 'night', 'night-falls']);
+
+export function nightfallPhase(hour) {
+  if (hour >= 6.25 && hour < 16.5) return 'day';
+  if (hour >= 16.5 && hour < 19.75) return 'night-falls';
+  if (hour >= 19.75 || hour < 4.75) return 'night';
+  return 'dawn';
+}
+
+/**
+ * Compute the target night factor for an instant using New Delhi local time.
+ * Smooth piecewise interpolation between NIGHTFALL_KEYS so the transition from
+ * dusk to deep night happens gradually instead of stepping.
+ */
+export function nightfallTarget(now = new Date()) {
+  const { hour, minute, second } = kolkataParts(now);
+  const t = hour + (minute || 0) / 60 + (second || 0) / 3600;
+  let night = NIGHTFALL_KEYS[NIGHTFALL_KEYS.length - 1][1];
+  for (let i = 0; i < NIGHTFALL_KEYS.length - 1; i += 1) {
+    const [h0, n0] = NIGHTFALL_KEYS[i];
+    const [h1, n1] = NIGHTFALL_KEYS[i + 1];
+    if (t >= h0 && t <= h1) {
+      const span = Math.max(1e-6, h1 - h0);
+      const k = (t - h0) / span;
+      const eased = k * k * (3 - 2 * k);
+      night = n0 + (n1 - n0) * eased;
+      break;
+    }
+  }
+  return { hour: +t.toFixed(3), night: +night.toFixed(3), phase: nightfallPhase(t) };
+}
+
+/** `?nightfall=<0..1>` pins the night factor for A/B screenshots/tests. */
+export function requestedNightfallOverride(search = typeof location !== 'undefined' ? location.search : '') {
+  try {
+    const raw = new URLSearchParams(search).get('nightfall');
+    if (raw === null) return null;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 && value <= 1 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Draw using the present instant, never accumulated animation mixer's floating-point seconds. */
 export function clockAngles(now = new Date()) {
   const { hour, minute, second } = kolkataParts(now);

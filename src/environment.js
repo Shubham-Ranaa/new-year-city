@@ -26,7 +26,7 @@ export const ENVIRONMENT_NIGHT = 0.44;
  */
 export function environmentIntensity(night = ENVIRONMENT_NIGHT) {
   const n = Math.min(1, Math.max(0, Number.isFinite(night) ? night : ENVIRONMENT_NIGHT));
-  return 0.62 + (1 - n) * 0.62;
+  return 0.54 + (1 - n) * 0.58;
 }
 
 export function environmentSize(quality = 'low') {

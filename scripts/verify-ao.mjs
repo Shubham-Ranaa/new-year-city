@@ -99,7 +99,7 @@ try {
   console.log('DESKTOP_LOW', JSON.stringify({ postfx: report.desktopLow.state.postfx, shadows: report.desktopLow.state.shadows, render: report.desktopLow.state.render, errors: desktop.errors }));
   assert.equal(report.desktopLow.state.postfx.ao?.enabled, true, 'AO must be enabled on low quality');
   assert.equal(report.desktopLow.state.postfx.bloom?.enabled, true, 'bloom must remain enabled');
-  assert.equal(report.desktopLow.state.postfx.passOrder.join(','), 'render,ao,bloom,output');
+  assert.equal(report.desktopLow.state.postfx.passOrder.join(','), 'render,ao,bloom,godrays,grade,output');
   assert.equal(report.desktopLow.state.shadows?.enabled, true, 'soft shadows must be enabled on low');
   assert.equal(report.desktopLow.state.shadows?.mapSize, 1024);
   assert.equal(report.desktopLow.state.postfx.ao.blendIntensity, 1.75);
