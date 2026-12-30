@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { UNIT_GEOMETRY, instanceStatic, renderableStats } from './instancing.js';
 import { applyProceduralPattern, cachedProceduralPatterns } from './proceduralTextures.js';
+import { createFractalForest } from './trees.js';
 
 const materials = new Map();
 function material(color, options = {}) {
@@ -132,18 +133,8 @@ function makeTrees(root) {
     positions.push({ x, z, s: 0.8 + random() * 0.5 });
   }
   for (const [x,z] of [[-21,29],[-28,32],[-43,25],[-44,0],[-51,-14],[25,32],[34,25],[37,16],[39,-14],[24,-37],[-19,-39],[-32,-32]]) positions.push({x,z,s:0.9+random()*0.5});
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.19, 0.34, 3.4, 7), material('#644d35', { pattern: 'wood' }), positions.length);
-  const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.8, 1), material('#416657', { pattern: 'foliage' }), positions.length);
-  const tops = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.3, 1), material('#60806a', { pattern: 'foliage' }), positions.length);
-  const transform = new THREE.Object3D(); const color = new THREE.Color();
-  positions.forEach(({x,z,s}, i) => {
-    transform.position.set(x,1.7*s,z); transform.scale.set(s,s,s); transform.rotation.y=random()*Math.PI; transform.updateMatrix(); trunk.setMatrixAt(i,transform.matrix);
-    transform.position.set(x,4.15*s,z); transform.scale.set(s,1.1*s,s); transform.updateMatrix(); crowns.setMatrixAt(i,transform.matrix);
-    crowns.setColorAt(i,color.setHSL(0.34+random()*0.045,0.19+random()*0.12,0.29+random()*0.1));
-    transform.position.set(x+0.35*s,5.23*s,z); transform.scale.set(s,0.98*s,s); transform.updateMatrix(); tops.setMatrixAt(i,transform.matrix);
-    tops.setColorAt(i,color.setHSL(0.33+random()*0.04,0.2,0.38+random()*0.06));
-  });
-  for (const object of [trunk,crowns,tops]) { object.castShadow = true; object.receiveShadow = true; root.add(object); }
+  // Fractal branching trees with alpha-masked leaf cards, four instanced variants.
+  return createFractalForest(root, positions, { variants: 4, seed: 77 });
 }
 
 function makeFlowers(root) {
@@ -297,7 +288,8 @@ export function createIsland(scene) {
     {x:-55,z:14,width:9,depth:7,height:5.7,color:'#bbaa93',rotation:Math.PI/2},
   ];
   houses.forEach((h)=>makeHouse(root,colliders,h));
-  makeTrees(root);makeFlowers(root);makeStreetLights(root);makeDock(root);makeDistantIslands(root);
+  const trees = makeTrees(root);
+  makeFlowers(root);makeStreetLights(root);makeDock(root);makeDistantIslands(root);
   const bench=makeBench(root);colliders.push({type:'box',x:-14,z:86.9,width:4.2,depth:0.35});
   const dance=makeDance(root);const boat=makeBoat(root);const balloon=makeBalloon(root);
   cylinder(root,4.75,5.1,0.25,material('#b5ab90',{pattern:'stone'}),-34,0.095,16,40);
@@ -319,8 +311,9 @@ export function createIsland(scene) {
     textured:[...new Set([...materials.values()].map((mat)=>mat.userData.proceduralPattern).filter(Boolean))],
     patternSets:cachedProceduralPatterns(),
   };
+  instancing.trees=trees.totals;
   return {
-    root,colliders,boat,balloon,bench,clockFaces,dance,instancing,
+    root,colliders,boat,balloon,bench,clockFaces,dance,instancing,trees,
     dockPosition:new THREE.Vector3(2,0.27,100),
     dancePosition:new THREE.Vector3(15,0.23,6),
     benchPosition:new THREE.Vector3(-14,0.75,86.65),

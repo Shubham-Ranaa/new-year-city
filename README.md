@@ -116,6 +116,16 @@ Tests cover pure world geometry, actual clock/letter/balloon/boat timing helpers
 
 `window.__island.getState().ibl` reports `{ enabled, source, size, intensity, night, prefiltered }`. Verify with `node scripts/verify-ibl.mjs` while the server is running: it captures desktop low/high + mobile screenshots, a tilted sky-facing shot, and pixel-diffs them against the pre-IBL AO screenshots.
 
+### Fractal trees and alpha-masked leaf cards
+
+The island's trees are no longer two stacked icosahedrons — `src/trees.js` grows real branching trees on both mobile and desktop:
+
+- **Recursive fractal branching:** each variant starts from a leaning trunk, splits into 3 limbs, then 2 children per limb for three levels (`depth 3`) with limb length × 0.7, radius × 0.6 and a deterministic golden-angle azimuth jitter. Every limb is a tapered, open-ended cylinder; all segments of a prototype are merged into one `BufferGeometry`.
+- **Instanced forest:** 4 seeded variants are built once and stamped over the same 66 island tree placements with 2 draw calls per variant (branches + leaves = 8 draws total instead of 3 shared meshes before, still instanced). Bark reuses the `wood` procedural PBR pattern.
+- **Alpha-masked leaves:** each tree emits clustered leaf anchors near its tips, rendered as instanced quads textured with a procedurally painted 256² leaf-cluster canvas. The quad uses `alphaTest 0.42` (cutout, not transparency sorting), `DoubleSide`, and a matching `MeshDepthMaterial` with the same map + alphaTest so the cut-out leaf shape casts the shadow instead of a solid square. Transparent corners (verified by the pure `leafAlphaAt` / `leafCoverage` helpers) keep the silhouette irregular.
+- `window.__island.getState().trees` (also `instancing.trees`) reports `{ variants, trees, branches, leaves, leafTexture }`. Verify with `node scripts/verify-trees.mjs` while the server is running (desktop low/high, mobile low, alpha-mask material checks, and a pixel diff against the previous icosahedron-crown release; report in `test-results/trees-verification.json`).
+- **Measured (Chromium software rendering, spawn view):** 66 trees across 4 variants, 88 branch segments, **3827 instanced leaf cards** (low and high share the same prototypes); versus the previous icosahedron crowns **4.6% pixels changed (desktop low) / 5.0% (desktop high)**, mean absolute luminance diff 3.64 / 2.78; scene draws 204 (low and high) and 192 on mobile; leaf cutout `alphaTest 0.42` with depth mask; zero page errors. Screenshots `test-results/screenshots/trees-desktop-low.png`, `trees-desktop-high.png`, `trees-mobile-low.png`.
+
 ### Colour grading and night falls
 
 `src/grade.js` adds a cinematic colour grade pass and `src/tower.js` drives the world through a real New Delhi day/night cycle:
