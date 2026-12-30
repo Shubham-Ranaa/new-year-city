@@ -190,6 +190,17 @@ h2 { font-size: clamp(30px, 3.5vw, 46px); line-height: 1.12; letter-spacing: -.0
 .chat-send:hover,.chat-send:focus-visible{background:rgba(255,214,180,.34);}
 .chat-send:active{transform:scale(.95);}
 .chat-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:7;}
+/* Play together (live): a tiny pairing panel that shares the chat lane above the game. */
+/* Live presence chip: automatic — no rooms or codes, just whether your person is here. */
+.live-chip{display:flex;align-items:center;gap:5px;height:38px;padding:0 11px;border:1px solid #ffffff21;border-radius:999px;background:rgba(11,27,43,.45);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:#dbe4eb;font-size:9px;line-height:1;white-space:nowrap;user-select:none;-webkit-user-select:none;transition:border-color .2s,background .2s,color .2s;}
+.live-chip__dot{flex:none;width:7px;height:7px;border-radius:50%;background:#7c8a96;transition:background .2s,box-shadow .2s;}
+.live-chip__label{display:block;}
+.live-chip[data-status="connecting"] .live-chip__dot,.live-chip[data-status="reconnecting"] .live-chip__dot{background:#ffd37a;animation:live-pulse 1.1s ease-in-out infinite;}
+.live-chip[data-status="paired"]{border-color:#ffd6b46b;background:rgba(255,214,180,.18);color:#fff1e2;}
+.live-chip[data-status="paired"] .live-chip__dot{background:#7be3a0;box-shadow:0 0 8px #7be3a0cc;}
+.live-chip[data-status="unavailable"] .live-chip__dot{background:#e08d7c;}
+@keyframes live-pulse{50%{opacity:.35;}}
+@media (max-width:760px){.live-chip{height:33px;padding:0 9px;}}
 .chat-bubble{position:absolute;max-width:190px;padding:6px 10px;border:1px solid #ffffff42;border-radius:14px 14px 14px 5px;background:rgba(11,29,47,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#fff3e6;font-size:11px;line-height:1.35;text-align:left;overflow-wrap:anywhere;box-shadow:0 10px 26px #020a1466;transform:translate(-50%,-100%);pointer-events:none;animation:chat-bubble-pop .22s ease-out;}
 .chat-bubble--girl{border-color:#ffb2c985;background:rgba(58,22,43,.88);}
 .chat-bubble--boy{border-color:#9bd4ff85;background:rgba(13,35,57,.9);}
@@ -373,6 +384,10 @@ select{background:#1b354e;color:var(--cream);border:1px solid var(--line);border
   .brand-chip strong{font-size:13px;}
   .brand-chip__star{font-size:21px;}
   .brand-chip{gap:5px;}
+  .header-actions{gap:4px;}
+  .icon-button{height:30px;width:30px;font-size:13px;}
+  .live-chip{height:30px;padding:0 8px;gap:0;}
+  .live-chip__label{display:none;}
 }
 @media (orientation:portrait){
   .reaction-dock{top:50%;left:auto;right:max(10px,env(safe-area-inset-right));bottom:auto;transform:translateY(-50%);padding:6px 5px;border-radius:22px;gap:0;}

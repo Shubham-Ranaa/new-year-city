@@ -168,6 +168,41 @@ describe('live chat exchange between both people', () => {
     expect(ui.state.open).toBe(true);
   });
 
+  it('takes a real message from a live partner without scripting a reply', () => {
+    const { system, ui, audio } = makeSystem('girl');
+    system.open();
+    const incoming = system.receive('  chalo beach  ', { fromId: 'boy' });
+    expect(incoming).toMatchObject({ from: 'boy', to: 'girl', text: 'chalo beach', reply: true, remote: true });
+    expect(ui.appended).toHaveLength(1);
+    expect(ui.events).toEqual(['reply']);
+    expect(audio.effect).toHaveBeenCalledWith('tap');
+    expect(system.debug()).toMatchObject({ pending: 0, typing: null, count: 1 });
+    system.update(5);
+    expect(ui.appended).toHaveLength(1);
+    expect(system.receive('   ')).toBeNull();
+    expect(system.receive('hi', { fromId: 'nobody' })).toBeNull();
+    // Our own live message goes out without a scripted reply when autoReply is off.
+    const outgoing = system.send('miss you', { autoReply: false });
+    expect(outgoing).toMatchObject({ from: 'girl', reply: false, remote: false });
+    system.update(5);
+    expect(system.debug()).toMatchObject({ pending: 0, count: 2 });
+  });
+
+  it('drops scripted replies that are mid-typing when a real partner joins', () => {
+    const { system, ui } = makeSystem('girl');
+    system.open();
+    system.send('hi');
+    system.update(0.5);
+    expect(system.debug()).toMatchObject({ pending: 1, typing: 'boy' });
+    system.cancelPending();
+    expect(system.debug()).toMatchObject({ pending: 0, typing: null });
+    expect(ui.state.typing).toBeNull();
+    expect(system.isOpen()).toBe(true);
+    expect(ui.state.open).toBe(true);
+    system.update(5);
+    expect(ui.appended).toHaveLength(1);
+  });
+
   it('keeps the panel open state and history while switching who speaks', () => {
     const { system, characters, ui } = makeSystem('girl');
     system.open();

@@ -62,7 +62,34 @@ test.describe('live reactions on mobile landscape', () => {
       position: { x: 0, y: 0, z: 38 },
       settings: { language: 'hi', music: 0, effects: 0, sensitivity: 1, joystickSize: 1, quality: 'low', muted: true, reducedMotion: false },
     }));
+    // Each reaction phase shows its line for well under a second, which slow software WebGL can skip over:
+    // remember every line the live status ever showed so the test can assert the whole exchange.
+    window.__reactionStatusLog = [];
+    window.__reactionFloatLog = [];
+    document.addEventListener('DOMContentLoaded', () => {
+      const node = document.getElementById('reaction-status');
+      if (node) {
+        const record = () => {
+          const value = node.textContent || '';
+          if (value && window.__reactionStatusLog.at(-1) !== value) window.__reactionStatusLog.push(value);
+        };
+        new MutationObserver(record).observe(node, { childList: true, characterData: true, subtree: true });
+        record();
+      }
+      const layer = document.getElementById('reaction-layer');
+      if (layer) {
+        new MutationObserver((records) => {
+          for (const record of records) for (const added of record.addedNodes) {
+            if (added.nodeType === 1 && added.dataset?.reaction) window.__reactionFloatLog.push(`${added.dataset.actor}:${added.dataset.reaction}:${added.dataset.role}`);
+          }
+        }).observe(layer, { childList: true });
+      }
+    });
   });
+  const statusLog = (page) => page.evaluate(() => window.__reactionStatusLog ?? []);
+  const floatLog = (page) => page.evaluate(() => window.__reactionFloatLog ?? []);
+  const expectSaid = async (page, line) => expect.poll(async () => (await statusLog(page)).some((value) => value.includes(line)), { timeout: 30000 }).toBe(true);
+  const expectFloat = async (page, entry) => expect.poll(async () => (await floatLog(page)).includes(entry), { timeout: 30000 }).toBe(true);
   const errors = [];
   page.on('pageerror', (error) => { errors.push(error.message); });
   await page.goto('/');
@@ -80,22 +107,20 @@ test.describe('live reactions on mobile landscape', () => {
 
   // The active person sends; the companion replies live, then the sender answers back.
   await page.getByTestId('reaction-smile').tap();
-  await expect.poll(async () => (await state(page))?.reaction?.active?.senderId, { timeout: 5000 }).toBe('girl');
-  await expect(page.locator('#reaction-status')).toContainText('Shubhiii → Shubham');
-  await expect(page.locator('[data-actor="girl"][data-reaction="smile"]')).toHaveCount(1);
-  await expect.poll(async () => (await state(page))?.rig?.girl?.clip, { timeout: 5000 }).toBe('talk');
+  await expectSaid(page, 'Shubhiii → Shubham');
+  await expect.poll(async () => (await state(page))?.reaction?.active?.senderId, { timeout: 30000 }).toBe('girl');
+  await expectFloat(page, 'girl:smile:send');
+  await expect.poll(async () => (await state(page))?.rig?.girl?.clip, { timeout: 30000 }).toBe('talk');
 
-  await expect.poll(async () => (await state(page))?.reaction?.active?.replied, { timeout: 5000 }).toBe(true);
-  await expect(page.locator('#reaction-status')).toContainText('Shubham ne live jawab diya');
-  await expect(page.locator('[data-actor="boy"][data-reaction="smile"]')).toHaveCount(1);
-  await expect.poll(async () => (await state(page))?.rig?.boy?.clip, { timeout: 5000 }).toBe('talk');
-
-  await expect.poll(async () => (await state(page))?.reaction?.active?.returned, { timeout: 5000 }).toBe(true);
-  await expect(page.locator('#reaction-status')).toContainText('Shubhiii ne wapas bheja');
-  await expect.poll(async () => (await state(page))?.reaction?.active, { timeout: 5000 }).toBeNull();
+  await expect.poll(async () => (await state(page))?.reaction?.active, { timeout: 30000 }).toBeNull();
+  await expectSaid(page, 'Shubham ne live jawab diya');
+  await expectSaid(page, 'Shubhiii ne wapas bheja');
+  await expectFloat(page, 'boy:smile:reply');
+  await expectFloat(page, 'girl:smile:return');
+  await expect.poll(async () => (await state(page))?.rig?.boy?.clip, { timeout: 30000 }).toBe('idle');
   const first = await state(page);
   expect(first.reaction.last).toMatchObject({ kind: 'smile', senderId: 'girl', recipientId: 'boy', replied: true, returned: true, completed: true });
-  await expect.poll(async () => (await state(page))?.rig?.girl?.clip, { timeout: 5000 }).toBe('idle');
+  await expect.poll(async () => (await state(page))?.rig?.girl?.clip, { timeout: 30000 }).toBe('idle');
 
   // The other person can initiate a live reaction too.
   await page.locator('#settings-button').tap();
@@ -104,12 +129,13 @@ test.describe('live reactions on mobile landscape', () => {
   await expect.poll(async () => (await state(page))?.character, { timeout: 10000 }).toBe('boy');
   await expect(page.locator('#reaction-dock')).toBeVisible();
   await page.getByTestId('reaction-sparkle').tap();
-  await expect.poll(async () => (await state(page))?.reaction?.active?.senderId, { timeout: 5000 }).toBe('boy');
-  await expect(page.locator('#reaction-status')).toContainText('Shubham → Shubhiii');
-  await expect.poll(async () => (await state(page))?.reaction?.active?.replied, { timeout: 5000 }).toBe(true);
-  await expect(page.locator('#reaction-status')).toContainText('Shubhiii ne live jawab diya');
-  await expect(page.locator('[data-actor="girl"][data-reaction="sparkle"]')).toHaveCount(1);
-  await expect.poll(async () => (await state(page))?.reaction?.active, { timeout: 5000 }).toBeNull();
+  await expectSaid(page, 'Shubham → Shubhiii');
+  await expect.poll(async () => (await state(page))?.reaction?.active?.senderId, { timeout: 30000 }).toBe('boy');
+  await expect.poll(async () => (await state(page))?.reaction?.active, { timeout: 30000 }).toBeNull();
+  await expectSaid(page, 'Shubhiii ne live jawab diya');
+  await expectSaid(page, 'Shubham ne wapas bheja');
+  await expectFloat(page, 'girl:sparkle:reply');
+  await expectFloat(page, 'boy:sparkle:return');
   const second = await state(page);
   expect(second.reaction.last).toMatchObject({ kind: 'sparkle', senderId: 'boy', recipientId: 'girl', replied: true, returned: true, completed: true });
   expect(second.reaction.count).toBeGreaterThanOrEqual(2);

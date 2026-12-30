@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { moveCircle } from './worldMath.js';
+import { smoothRemoteState } from './realtimeProtocol.js';
 
 const CLIP_NAMES = { roam:'idle', walk:'walk', run:'walk', jump:'idle', sit:'sit_chair_idle', ride:'idle', dance:'idle_breathe', wave:'wave', swim:'idle_breathe' };
 export const REACTION_POSES = Object.freeze({ heart:'idle_look_around', smile:'talk', sparkle:'wave', dance:'dance' });
@@ -44,12 +45,17 @@ export async function loadCharacters(scene,onProgress=()=>{}){
       }
     });
     const holder=new THREE.Group();holder.add(model);holder.position.set(id==='girl'?2:-2,0,25);holder.name=`character-${id}`;scene.add(holder);
+    // Rest-pose ankle height above the rig origin: the target offset foot IK
+    // aims for on any ground surface (measured before any clip is applied).
+    model.updateMatrixWorld(true);
+    const restFoot=model.getObjectByName('Bip01_L_Foot');
+    const ankleClearance=restFoot?Math.min(0.16,Math.max(0.05,restFoot.getWorldPosition(new THREE.Vector3()).y-holder.position.y)):0.09;
     const mixer=new THREE.AnimationMixer(model);
     const clips=(animationSets[entry.skeleton]??[]).map((clip)=>cleanClip(clip,model.getObjectByName('Bip01_Pelvis')));
     const clipMap=new Map(clips.map((clip)=>[clip.name,clip]));const actions=new Map();const bones=[];
     model.traverse((object)=>{if(object.isBone)bones.push(object);});
     const actor={
-      id,holder,model,mixer,clips,clipMap,actions,bones,activeAction:null,pose:null,
+      id,holder,model,mixer,clips,clipMap,actions,bones,activeAction:null,pose:null,ankleClearance,
       play(name='roam',fade=0.2){
         if(actor.pose===name)return;actor.pose=name;
         const clip=clipMap.get(CLIP_NAMES[name]??name)??clipMap.get('idle');if(!clip)return;
@@ -87,7 +93,46 @@ export class CharacterController {
     this.player.holder.position.set(savePosition.x,savePosition.y??0,savePosition.z);
     this.companion.holder.position.set(savePosition.x+1.4,0,savePosition.z+1.2);
     this.heading=Math.PI;this.player.holder.rotation.y=this.heading;this.companion.holder.rotation.y=this.heading;
-    this.jumpHeight=0;this.jumpVelocity=0;this.jumping=false;this.wading=false;this.elapsed=0;this.baseY=0;this.externalMotion=false;
+    this.jumpHeight=0;this.jumpVelocity=0;this.jumping=false;this.wading=false;this.elapsed=0;this.baseY=0;this.externalMotion=false;this.remotePartner=false;this.pov='third';
+    // Solo by default: only the person holding this phone is on the island.
+    this.player.holder.visible=true;this.companion.holder.visible=false;
+  }
+  /** Only the local player is shown while alone; the partner's character appears when they join live. */
+  applyVisibility(){
+    const pov=this.pov??'third';
+    Object.values(this.actors).forEach((actor)=>{
+      const isPlayer=actor===this.player;
+      actor.holder.visible=isPlayer||this.remotePartner;
+      actor.holder.traverse((object)=>{if(/head|eye|hair|teeth/i.test(object.name))object.visible=isPlayer?pov!=='first':true;});
+    });
+  }
+  /** Live together: the other character is driven by the partner's phone and becomes visible. */
+  setRemotePartner(enabled=true){
+    const next=Boolean(enabled);
+    if(this.remotePartner===next){this.applyVisibility();return;}
+    this.remotePartner=next;
+    const companion=this.companion;if(!companion)return;
+    companion.reaction=null;companion.model.rotation.set(0,0,0);
+    if(next){companion.holder.position.set(this.player.holder.position.x+1.4,0,this.player.holder.position.z+1.2);companion.holder.rotation.y=this.heading;companion.play('roam');}
+    else companion.play('roam');
+    this.applyVisibility();
+  }
+  /** Put the partner's character where their phone says they are, gliding between updates. */
+  applyRemoteState(state,dt){
+    if(!this.remotePartner||!state||!this.companion)return false;
+    const companion=this.companion;
+    const current={x:companion.holder.position.x,y:companion.holder.position.y,z:companion.holder.position.z,heading:companion.holder.rotation.y};
+    const next=smoothRemoteState(current,state,dt);
+    companion.holder.position.set(next.x,next.y,next.z);companion.holder.rotation.y=next.heading;
+    if(!companion.reaction){const pose=state.pose||'roam';if(companion.pose!==pose)companion.play(pose);}
+    return true;
+  }
+  /** A reaction sent from the partner's phone: plays on their character without freezing ours. */
+  performRemoteReaction(id,kind,{duration=1.9}={}){
+    const actor=this.actors[id];if(!actor)return false;
+    actor.reaction={kind,elapsed:0,duration,remote:true};
+    actor.play(REACTION_POSES[kind]??'idle_look_around',0.12);actor.model.rotation.set(0,0,0);
+    return true;
   }
   switch(id,pov='third'){
     if(!this.actors[id]||id===this.activeId)return;
@@ -99,10 +144,8 @@ export class CharacterController {
     this.heading=heading;this.player.holder.rotation.y=heading;this.companion.holder.rotation.y=heading;this.setPOV(pov);
   }
   setPOV(pov){
-    Object.values(this.actors).forEach((actor)=>{
-      actor.holder.visible=true;actor.holder.traverse((object)=>{if(/head|eye|hair|teeth/i.test(object.name))object.visible=true;});
-    });
-    this.player.holder.traverse((object)=>{if(/head|eye|hair|teeth/i.test(object.name))object.visible=pov!=='first';});
+    this.pov=pov??'third';
+    this.applyVisibility();
   }
   jump(){if(!this.jumping&&!this.externalMotion&&!this.wading&&!this.reactionLocked()){this.jumping=true;this.jumpHeight=0;this.jumpVelocity=6;this.player.play('jump');}}
   detach(){
@@ -117,7 +160,7 @@ export class CharacterController {
     this.jumping=false;this.jumpHeight=0;this.jumpVelocity=0;
     actor.reaction={kind,elapsed:0,duration};
     actor.play(REACTION_POSES[kind]??'idle_look_around',0.12);
-    if(partner){
+    if(partner&&this.remotePartner){
       const dx=partner.holder.position.x-actor.holder.position.x;const dz=partner.holder.position.z-actor.holder.position.z;
       if(Math.hypot(dx,dz)>0.001){const facing=Math.atan2(dx,dz);actor.holder.rotation.y=facing;if(id===this.activeId)this.heading=facing;}
     }
@@ -125,7 +168,7 @@ export class CharacterController {
     return true;
   }
   cancelReactions(){Object.values(this.actors).forEach((actor)=>{if(actor.reaction){actor.reaction=null;actor.model.rotation.set(0,0,0);actor.play('roam');}});}
-  reactionLocked(){return Object.values(this.actors).some((actor)=>Boolean(actor.reaction));}
+  reactionLocked(){return Object.values(this.actors).some((actor)=>Boolean(actor.reaction)&&!actor.reaction.remote);}
   updateReactions(dt){
     for(const actor of Object.values(this.actors)){
       if(!actor.reaction)continue;
@@ -170,33 +213,23 @@ export class CharacterController {
       // Wading only lowers the feet; keep the whole rig upright, not prone at 46 degrees.
       this.player.model.rotation.x=0;
       if(this.wading){this.player.play('swim');}else if(this.player.pose==='swim')this.player.play('roam');
-      this.updateCompanion(dt);
     }else{
       this.moving=false;
       this.player.holder.position.y=this.baseY+(this.wading?-0.34:0);
     }
     Object.values(this.actors).forEach((actor)=>actor.mixer.update(dt));
-    if(reacting)this.applyReactionPoses();
-    else if(this.wading){
-      this.player.model.rotation.z=Math.sin(this.elapsed*2.8)*0.06;
-      this.player.bones.filter((bone)=>/shoulder|upperarm|arm/i.test(bone.name)).slice(0,2).forEach((bone,index)=>bone.rotateZ(Math.sin(this.elapsed*3)*0.09*(index?1:-1)));
-    }else this.player.model.rotation.z=0;
+    const anyReaction=Object.values(this.actors).some((actor)=>Boolean(actor.reaction));
+    if(reacting||anyReaction)this.applyReactionPoses();
+    if(!reacting){
+      if(this.wading){
+        this.player.model.rotation.z=Math.sin(this.elapsed*2.8)*0.06;
+        this.player.bones.filter((bone)=>/shoulder|upperarm|arm/i.test(bone.name)).slice(0,2).forEach((bone,index)=>bone.rotateZ(Math.sin(this.elapsed*3)*0.09*(index?1:-1)));
+      }else this.player.model.rotation.z=0;
+    }
   }
   updateJump(dt){
     this.jumpHeight+=this.jumpVelocity*dt;this.jumpVelocity-=18*dt;
     if(this.jumpHeight<=0||this.jumpVelocity<-20){this.jumpHeight=0;this.jumpVelocity=0;this.jumping=false;if(this.player.pose==='jump')this.player.play('roam');}
-  }
-  updateCompanion(dt){
-    const behind=new THREE.Vector3(-Math.sin(this.heading)*-1.65+Math.cos(this.heading)*1.2,0,-Math.cos(this.heading)*-1.65-Math.sin(this.heading)*1.2);
-    const desired=this.player.holder.position.clone().add(behind);desired.y=0;
-    const delta=desired.clone().sub(this.companion.holder.position);delta.y=0;const distance=delta.length();
-    if(distance>15){this.companion.holder.position.copy(desired);this.companion.play('roam');return;}
-    if(distance>1){
-      const direction=delta.normalize();const speed=Math.min(6,distance*2.3);
-      const position=moveCircle(this.companion.holder.position,{x:this.companion.holder.position.x+direction.x*speed*dt,z:this.companion.holder.position.z+direction.z*speed*dt},0.4,{colliders:this.island.colliders});
-      this.companion.holder.position.x=position.x;this.companion.holder.position.z=position.z;
-      this.companion.holder.rotation.y=Math.atan2(direction.x,direction.z);this.companion.play(distance>4?'run':'walk');
-    }else this.companion.play('roam');
   }
   positions(){return {x:this.player.holder.position.x,y:this.player.holder.position.y,z:this.player.holder.position.z};}
   actorPositions(){return Object.fromEntries(Object.entries(this.actors).map(([id,actor])=>[id,{x:actor.holder.position.x,y:actor.holder.position.y,z:actor.holder.position.z}]));}

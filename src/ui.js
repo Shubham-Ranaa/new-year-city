@@ -26,7 +26,7 @@ export class UI {
   setScreen(screen='roam'){
     this.screens.forEach((id)=>{this.$(id).hidden=true;});
     if(['loading','welcome','trailer','character'].includes(screen))this.$(`${screen==='loading'?'boot':screen}-screen`).hidden=false;
-    this.$('hud').hidden=!['roam','activity','photo'].includes(screen);const dock=this.$('reaction-dock');if(dock)dock.hidden=screen!=='roam';if(screen!=='roam'){const chat=this.$('chat-panel');if(chat)chat.hidden=true;const toggle=this.$('chat-toggle');if(toggle){toggle.classList.remove('is-open');toggle.setAttribute('aria-expanded','false');}document.body.classList.remove('is-chatting');}this.currentScreen=screen;document.body.dataset.screen=screen;
+    this.$('hud').hidden=!['roam','activity','photo'].includes(screen);const dock=this.$('reaction-dock');if(dock)dock.hidden=screen!=='roam';if(screen!=='roam'){const chat=this.$('chat-panel');if(chat)chat.hidden=true;const toggle=this.$('chat-toggle');if(toggle){toggle.classList.remove('is-open');toggle.setAttribute('aria-expanded','false');}const live=this.$('live-panel');if(live)live.hidden=true;const liveButton=this.$('live-button');if(liveButton){liveButton.classList.remove('is-open');liveButton.setAttribute('aria-expanded','false');}document.body.classList.remove('is-chatting');}this.currentScreen=screen;document.body.dataset.screen=screen;
   }
   setProgress(amount,value){this.progress=clamp(amount,0,1);const bar=this.$('loading-progress');bar.setAttribute('aria-valuenow',Math.round(this.progress*100));bar.querySelector('span').style.width=`${this.progress*100}%`;if(value)text(this.$('loading-status'),value);}
   ready(canResume=false){this.canResume=canResume;this.$('start-button').disabled=false;this.setProgress(1,document.documentElement.lang==='en'?'Our little island is ready.':'Hamara chhota sa island taiyaar hai.');this.applyLanguage(this.language||document.documentElement.lang);}
@@ -77,6 +77,7 @@ export class UI {
     const boyMarker=this.$('map-boy');if(boyMarker)boyMarker.ariaLabel=lang==='hi'?'Boy ki live location':"Boy's live location";
     this.applyReactionCopy(lang,girlName);
     this.applyChatCopy(lang,girlName);
+    this.applyLiveCopy(lang);
     this.$('camera-button').disabled=this.mode==='photo'||Boolean(this.currentActivity);this.$('pov-button').disabled=this.$('camera-button').disabled;this.$('jump-button').disabled=this.$('camera-button').disabled;
     for(const [mode,textLabel]of[['roam',this.names.tagline],['photo',lang==='hi'?'Is pal ko hamesha ke liye':'Stay in this little moment.']])this.setLocation(textLabel);
     applyPersonalization(this.root,this,this.names);
@@ -182,6 +183,60 @@ export class UI {
     if(count>0)toggle.dataset.unread=String(count);else delete toggle.dataset.unread;
   }
   scrollChatToEnd(){const list=this.$('chat-messages');if(list)list.scrollTop=list.scrollHeight;}
+  applyLiveCopy(lang=this.language){
+    const hi=lang==='hi';
+    const panel=this.$('live-panel');if(!panel)return;
+    text(this.$('live-title'),hi?'Saath khelo':'Play together');
+    const create=this.$('live-create');if(create)create.textContent=hi?'Room banao':'Create a room';
+    const join=this.$('live-join');if(join)join.textContent='Join';
+    const code=this.$('live-code');if(code){code.placeholder=hi?'Code':'Code';code.ariaLabel=hi?'Room code':'Room code';}
+    const label=this.root.querySelector('.live-waiting__label');if(label)label.textContent=hi?'Room code — partner ko bhejo:':'Room code — send it to your partner:';
+    const copy=this.$('live-copy');if(copy)copy.textContent=hi?'Link copy karo':'Copy link';
+    const retry=this.$('live-retry');if(retry)retry.textContent=hi?'Phir try karo':'Try again';
+    const leave=this.$('live-leave');if(leave)leave.textContent=hi?'Room chhodo':'Leave room';
+    const hints=hi?['Ek room banao aur code (ya link) partner ko bhejo — dono ek hi island par, live.','Ab tum dono ek hi island par ho — saath ghoomo, chat karo, reactions bhejo.']:['Create a room and send the code (or link) to your partner — both of you on the same island, live.','You are both on the island now — wander, chat and send reactions together.'];
+    this.root.querySelectorAll('.live-hint').forEach((hint,index)=>{hint.textContent=hints[index]??hint.textContent;});
+    this.renderLive({},true);
+  }
+  renderLive(snapshot={}){
+    const panel=this.$('live-panel');if(!panel)return;
+    const next={status:'offline',code:null,actor:null,partner:null,link:'',...(this.liveState??{})};
+    for(const [key,value]of Object.entries(snapshot))if(value!==undefined)next[key]=value;
+    this.liveState=next;
+    const hi=this.language==='hi';
+    const {status,code,partner,link}=next;
+    const partnerName=partner?this.reactionName(partner):'';
+    let statusCopy='';
+    if(status==='connecting')statusCopy=hi?'Room se jud rahe hain…':'Connecting to the room…';
+    else if(status==='waiting')statusCopy=hi?'Room ready hai — partner ka intezaar…':'Room is ready — waiting for your partner…';
+    else if(status==='paired')statusCopy=hi?`${partnerName} ke saath live ♥`:`Live with ${partnerName} ♥`;
+    else if(status==='reconnecting')statusCopy=hi?'Connection phir se jud raha hai…':'Reconnecting…';
+    else if(status==='unavailable')statusCopy=hi?'Live server se connection nahi ho raha — phir try karo.':'Could not reach the live server — try again.';
+    else statusCopy=hi?'Akele khel rahe ho — room banao ya partner ka code daalo.':'Playing solo — create a room or enter your partner’s code.';
+    text(this.$('live-status'),statusCopy);this.$('live-status').dataset.status=status;
+    const showSolo=status==='offline'||(status==='unavailable'&&!code);
+    const showWaiting=!showSolo&&status!=='paired';
+    this.$('live-solo').hidden=!showSolo;
+    this.$('live-waiting').hidden=!showWaiting;
+    this.$('live-paired').hidden=status!=='paired';
+    if(showWaiting){
+      text(this.$('live-code-value'),code??'····');
+      const linkInput=this.$('live-link');if(linkInput)linkInput.value=code?(link||''):'';
+      const copy=this.$('live-copy');if(copy)copy.hidden=!code;
+      const label=this.root.querySelector('.live-waiting__label');if(label)label.hidden=!code;
+    }
+    const partnerLine=this.$('live-partner');if(partnerLine){partnerLine.textContent=hi?(partner==='girl'?`${partnerName} aa gayi ♥`:`${partnerName} aa gaya ♥`):`${partnerName} is here ♥`;}
+    const leave=this.$('live-leave');if(leave)leave.hidden=!(code||status==='connecting');
+    const retry=this.$('live-retry');if(retry)retry.hidden=status!=='unavailable';
+    const button=this.$('live-button');
+    if(button){button.classList.toggle('is-paired',status==='paired');button.classList.toggle('is-waiting',['connecting','waiting','reconnecting','unavailable'].includes(status));button.classList.toggle('has-room',Boolean(code));button.title=statusCopy;button.ariaLabel=hi?`Saath khelo — ${statusCopy}`:`Play together — ${statusCopy}`;}
+  }
+  setLiveOpen(open){
+    const panel=this.$('live-panel');if(!panel)return;
+    panel.hidden=!open;document.body.classList.toggle('is-live-open',open);
+    const button=this.$('live-button');if(button){button.classList.toggle('is-open',open);button.setAttribute('aria-expanded',String(open));}
+    if(!open)this.$('live-code')?.blur?.();
+  }
   dispose(){this.listeners.forEach((off)=>off());clearTimeout(this.toastTimer);clearTimeout(this.reactionTimer);}
   activityCaption(kind){return (PHRASES[this.language]??PHRASES.en)[kind]??'A little moment. Just for us.';}
 }

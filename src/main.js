@@ -21,9 +21,12 @@ import { Fireworks } from './fireworks.js';
 import { HeartPhotos, CameraMode, downloadPhoto, loadPhotoSources } from './camera.js';
 import { PhotoStore } from './photoStore.js';
 import { loadContent, loadPersonalization, applyPersonalization } from './personalization.js';
-import { ReactionSystem, REACTION_ORDER, isReactionKind } from './reactions.js';
+import { ReactionSystem, REACTION_ORDER, REACTIONS, isReactionKind } from './reactions.js';
 import { IslandParticles, requestedParticlesMode } from './particles.js';
 import { ChatSystem } from './chat.js';
+import { RealtimeClient } from './realtime.js';
+import { partnerActor, roomCodeFromUrl, shareLink } from './realtimeProtocol.js';
+import { IslandIK, setIKEnabled } from './ik.js';
 import { displacementDiagnostics, setDisplacement } from './proceduralTextures.js';
 
 const TRAVEL = {
@@ -38,6 +41,7 @@ class IslandGame {
     this.mode='loading';this.ready=false;this.activity=null;this.photo=null;this.previewing=false;this.finale=false;
     this.cameraYaw=0;this.cameraPitch=0.22;this.cameraDistance=5.8;this.activityOrbit={yaw:0,pitch:0,zoom:1};this.pov=this.save.pov;this.elapsed=0;this.elapsedSave=0;
     this.metrics={frames:0,started:performance.now(),fps:0};this.lastMetric=performance.now();this.personalPhotos=[];this.flightPress={};this.reactions=null;this.chat=null;
+    this.realtime=null;this.liveOpen=false;this.liveAutoTried=false;this.remoteTypingTimer=null;this.chatInputTyping=false;
   }
 
   async init() {
@@ -87,9 +91,17 @@ class IslandGame {
     document.querySelectorAll('[data-travel]').forEach((button)=>button.addEventListener('click',()=>this.travel(button.dataset.travel)));
     for(const button of document.querySelectorAll('[data-reaction]'))button.addEventListener('click',()=>this.react(button.dataset.reaction));
     this.ui.on('chat-toggle','click',()=>this.toggleChat());
-    this.ui.on('chat-close','click',()=>this.chat?.close());
+    this.ui.on('chat-close','click',()=>{this.chat?.close();this.setLocalTyping(false);});
     this.ui.on('chat-form','submit',(event)=>{event.preventDefault();const input=this.ui.$('chat-input');if(this.sendChat(input?.value??'')&&input)input.value='';});
     for(const button of document.querySelectorAll('[data-chat-quick]'))button.addEventListener('click',()=>this.sendChat(button.dataset.chatQuick||button.textContent));
+    this.ui.on('chat-input','input',()=>this.notifyChatTyping());
+    this.ui.on('live-button','click',()=>this.toggleLive());
+    this.ui.on('live-close','click',()=>this.closeLive());
+    this.ui.on('live-create','click',()=>this.createLiveRoom());
+    this.ui.on('live-join-form','submit',(event)=>{event.preventDefault();this.joinLiveRoom(this.ui.$('live-code')?.value??'');});
+    this.ui.on('live-copy','click',()=>this.copyLiveInvite());
+    this.ui.on('live-retry','click',()=>this.realtime?.retry());
+    this.ui.on('live-leave','click',()=>this.leaveLiveRoom());
     this.ui.on('settings-button','click',()=>this.openDialog('settings-dialog'));
     this.ui.on('help-button','click',()=>this.openDialog('help-dialog'));
     this.ui.on('help-close','click',()=>this.ui.$('help-dialog').close());
@@ -101,6 +113,7 @@ class IslandGame {
     this.ui.on('midnight-preview','click',()=>this.previewMidnight());
     this.ui.on('character-select','change',(event)=>{
       if(!['girl','boy'].includes(event.target.value)||this.mode!=='roam'||this.finale||this.previewing){event.target.value=this.characters?.activeId??this.save.selected;return;}
+      if(this.realtime?.hasRoom){event.target.value=this.characters?.activeId??this.save.selected;this.ui.toast(this.ui.language==='hi'?'Live room mein character switch nahi hoga — pehle room chhodo.':'Character cannot change inside a live room — leave the room first.');return;}
       this.reactions?.cancel();this.chat?.cancel();this.characters.switch(event.target.value,this.pov);this.save=this.store.update({selected:event.target.value});
       this.ui.toast(event.target.value==='girl'?`${this.names.girlfriend} ki nazariya se. Every little light is yours.`:`Shubham ki nazariya se. The island is yours.`);
       this.saveProgress();
@@ -116,7 +129,8 @@ class IslandGame {
     this.keyHandler=(event)=>{
       if(event.key!=='Escape'||event.repeat)return;
       if(document.querySelector('dialog[open]'))return;
-      if(this.chat?.isOpen()){this.chat.close();return;}
+      if(this.chat?.isOpen()){this.chat.close();this.setLocalTyping(false);return;}
+      if(this.liveOpen){this.closeLive();return;}
       if(this.mode==='photo')this.closePhoto();
       else if(this.activity==='bench')this.rides?.letter?.close();
       else if(this.activity)this.exitActivity();
@@ -169,10 +183,12 @@ class IslandGame {
       this.characters.player.holder.position.set(this.save.position.x,0,this.save.position.z);
     }
     this.reactions??=new ReactionSystem({characters:this.characters,camera:this.engine.camera,ui:this.ui,audio:this.audio});
+    this.ik??=new IslandIK(this.characters);
     this.reactions.attach(this.characters);this.reactions.setCamera(this.engine.camera);
     this.reactions.onPerform=(actorId,spec,role)=>{const actor=this.characters?.actors?.[actorId];if(!actor||!this.particles)return;const holder=actor.holder.position;this.particles.burst(spec.id,{x:holder.x,y:holder.y+(actorId==='girl'?1.85:2.02),z:holder.z},{role});};
     this.chat??=new ChatSystem({characters:this.characters,camera:this.engine.camera,ui:this.ui,audio:this.audio,getLanguage:()=>this.ui.language});
     this.chat.attach(this.characters);this.chat.setCamera(this.engine.camera);
+    this.realtime??=new RealtimeClient({handlers:{onStatus:(snapshot)=>this.onLiveStatus(snapshot),onJoined:(room)=>this.onLiveJoined(room),onLeft:()=>this.onLiveLeft(),onPeer:(peer)=>this.onLivePeer(peer),onChat:(message)=>this.onLiveChat(message),onTyping:(payload)=>this.onLiveTyping(payload),onReaction:(payload)=>this.onLiveReaction(payload),onError:(error)=>this.onLiveError(error)}});
     // Keep our bicycle parked in the world, ready to ride whenever we walk past.
     this.rides=this.rides??{};this.rides.bike??=new BikeRide(this.characters,this.island);
     this.pov=this.save.pov;this.characters.setPOV(this.pov);this.cameraYaw=0;this.cameraPitch=0.24;this.cameraDistance=5.8;
@@ -181,15 +197,27 @@ class IslandGame {
     if(innerWidth>760&&!this.save.introSeen)this.ui.toast('WASD to wander · drag to look · E to make a memory',5500);
     this.save=this.store.update({introSeen:true,hasSelected:true,selected:this.save.selected});
     this.ready=true;
+    this.autoJoinFromLink();
   }
   react(kind){
     if(!isReactionKind(kind)||!this.characters||!this.reactions)return null;
     if(this.mode!=='roam'||this.previewing||this.finale||this.activity||this.travelState)return null;
     if(document.querySelector('dialog[open]'))return null;
+    if(this.realtime?.paired)return this.sendLiveReaction(kind);
     if(this.reactions.active)this.reactions.cancel();
     const exchange=this.reactions.send(kind);
     if(exchange){this.controls?.pressed?.delete?.('jump');try{navigator.vibrate?.(12);}catch{/* haptics optional */}}
     return exchange;
+  }
+  sendLiveReaction(kind){
+    if(this.reactions.active)this.reactions.cancel();
+    const spec=REACTIONS[kind];const senderId=this.characters.activeId;const recipientId=partnerActor(senderId);
+    this.characters.performReaction(senderId,kind,{duration:1.9});
+    this.reactions.spawnFloat(senderId,spec,'send');
+    this.realtime?.sendReaction(kind);
+    this.ui.reactionEvent({phase:'send',kind,senderId,recipientId,glyph:spec.glyph});
+    this.controls?.pressed?.delete?.('jump');try{navigator.vibrate?.(12);}catch{/* haptics optional */}
+    return {kind,senderId,recipientId,live:true};
   }
   chatAllowed(){
     if(!this.characters||!this.chat)return false;
@@ -198,13 +226,163 @@ class IslandGame {
   }
   toggleChat(){
     if(!this.chatAllowed())return;
+    const opening=!this.chat.isOpen();
+    if(opening&&this.liveOpen)this.closeLive();
     this.chat.toggle();
+    if(!this.chat.isOpen())this.setLocalTyping(false);
   }
   sendChat(raw){
     if(!this.chatAllowed())return null;
-    const message=this.chat.send(raw);
-    if(message){this.controls?.pressed?.delete?.('jump');try{navigator.vibrate?.(8);}catch{/* haptics optional */}}
+    const paired=Boolean(this.realtime?.paired);
+    const message=this.chat.send(raw,{autoReply:!paired});
+    if(message){
+      if(paired)this.realtime.sendChat(message.text);
+      this.setLocalTyping(false);
+      this.controls?.pressed?.delete?.('jump');try{navigator.vibrate?.(8);}catch{/* haptics optional */}
+    }
     return message;
+  }
+  notifyChatTyping(){
+    if(!this.chatAllowed())return;
+    const input=this.ui.$('chat-input');
+    this.setLocalTyping(Boolean(input&&input.value.trim().length>0&&this.chat?.isOpen()));
+  }
+  setLocalTyping(typing){
+    const value=Boolean(typing);
+    if(this.chatInputTyping===value)return;
+    this.chatInputTyping=value;
+    if(this.realtime?.paired)this.realtime.setTyping(value);
+  }
+  liveAllowed(){
+    if(!this.characters||!this.realtime)return false;
+    if(this.mode!=='roam'||this.previewing||this.finale||this.activity||this.travelState)return false;
+    return !document.querySelector('dialog[open]');
+  }
+  liveInviteLink(){const code=this.realtime?.code;return code?shareLink(location.origin,location.pathname,code):'';}
+  toggleLive(){
+    if(this.liveOpen){this.closeLive();return;}
+    if(!this.liveAllowed())return;
+    this.openLive();
+  }
+  openLive(){
+    if(this.chat?.isOpen()){this.chat.close();this.setLocalTyping(false);}
+    this.liveOpen=true;this.ui.setLiveOpen(true);
+    this.ui.renderLive({...this.realtime?.snapshot(),link:this.liveInviteLink()});
+  }
+  closeLive(){this.liveOpen=false;this.ui.setLiveOpen(false);}
+  createLiveRoom(){
+    if(!this.liveAllowed())return;
+    this.realtime.createRoom(this.characters.activeId);
+  }
+  joinLiveRoom(raw){
+    if(!this.liveAllowed())return null;
+    const code=(raw??'').trim();
+    const pending=this.realtime.joinRoom(code,this.characters.activeId);
+    pending.then((response)=>{if(response?.ok){const input=this.ui.$('live-code');if(input)input.value='';}});
+    return pending;
+  }
+  async copyLiveInvite(){
+    const link=this.liveInviteLink();if(!link)return;
+    const hi=this.ui.language==='hi';
+    try{
+      await navigator.clipboard.writeText(link);
+      this.ui.toast(hi?'Link copy ho gaya ♥ partner ko bhej do.':'Link copied ♥ send it to your partner.');
+    }catch{
+      const input=this.ui.$('live-link');
+      if(input){input.focus();input.select();try{document.execCommand('copy');this.ui.toast(hi?'Link copy ho gaya ♥':'Link copied ♥');}catch{this.ui.toast(hi?'Link select hai — copy kar lo.':'Link is selected — copy it.');}}
+    }
+  }
+  leaveLiveRoom(){
+    this.realtime?.leave();
+    this.characters?.setRemotePartner(false);
+    this.clearRemoteTyping();
+    this.setLocalTyping(false);
+    if(roomCodeFromUrl(location.search)){try{history.replaceState(null,'',location.pathname);}catch{/* URL cleanup is optional */}}
+    this.ui.toast(this.ui.language==='hi'?'Room chhod diya. Akele mode mein wapas.':'Left the room. Back to solo.');
+  }
+  liveToast(message,ms){if(!this.liveOpen)this.ui.toast(message,ms);}
+  autoJoinFromLink(){
+    if(this.liveAutoTried)return;
+    const code=roomCodeFromUrl(location.search);
+    if(!code)return;
+    this.liveAutoTried=true;
+    this.joinLiveRoom(code);
+  }
+  clearRemoteTyping(){clearTimeout(this.remoteTypingTimer);this.remoteTypingTimer=null;this.ui.setChatTyping(null);}
+  onLiveStatus(snapshot){
+    this.ui.renderLive({...snapshot,link:this.liveInviteLink()});
+  }
+  onLiveJoined({code,actor,partner,rejoined}){
+    if(!this.characters)return;
+    if(actor&&this.characters.activeId!==actor){
+      this.reactions?.cancel();this.chat?.cancel();this.setLocalTyping(false);
+      this.characters.switch(actor,this.pov);
+      this.save=this.store.update({selected:actor});
+      const select=this.ui.$('character-select');if(select)select.value=actor;
+      this.saveProgress();
+    }
+    this.characters.setRemotePartner(true);
+    if(partner)this.chat?.cancelPending();
+    this.ui.renderLive({...this.realtime.snapshot(),link:this.liveInviteLink()});
+    const hi=this.ui.language==='hi';const name=partner?this.ui.reactionName(partner):'';
+    if(partner&&!rejoined)this.liveToast(hi?`Room ${code} — ${name} ${partner==='girl'?'aa gayi':'aa gaya'} ♥`:`Room ${code} — ${name} joined you ♥`);
+    else if(!partner&&!rejoined)this.liveToast(hi?`Room ${code} ban gaya — code ya link partner ko bhejo.`:`Room ${code} is ready — send the code or link to your partner.`,4200);
+    else if(rejoined)this.liveToast(hi?'Live room se phir jud gaye ♥':'Reconnected to the live room ♥');
+  }
+  onLiveLeft(){
+    this.characters?.setRemotePartner(false);this.clearRemoteTyping();this.setLocalTyping(false);
+    this.ui.renderLive({...this.realtime?.snapshot(),code:null,partner:null,link:''});
+    this.liveToast(this.ui.language==='hi'?'Room band ho gaya — akele mode mein wapas.':'The room closed — back to solo.');
+  }
+  onLivePeer({joined,actor}){
+    if(!this.characters)return;
+    const hi=this.ui.language==='hi';const name=actor?this.ui.reactionName(actor):'';
+    this.clearRemoteTyping();
+    if(joined){
+      this.characters.setRemotePartner(true);this.chat?.cancelPending();
+      this.audio?.effect?.('bell');
+      this.liveToast(hi?(actor==='girl'?`${name} aa gayi ♥ — ab saath khelo!`:`${name} aa gaya ♥ — ab saath khelo!`):`${name} is here ♥ — play together!`,4200);
+    }else{
+      this.characters.setRemotePartner(false);this.setLocalTyping(false);
+      this.liveToast(hi?(actor==='girl'?`${name} chali gayi… room code se dobara aa sakti hai.`:`${name} chala gaya… room code se dobara aa sakta hai.`):`${name} left… they can rejoin with the same code.`,4200);
+    }
+    this.ui.renderLive({...this.realtime?.snapshot(),link:this.liveInviteLink()});
+  }
+  onLiveChat(message){
+    if(!this.chat||!this.characters||!message)return;
+    this.clearRemoteTyping();
+    this.chat.receive(message.text,{fromId:message.from});
+  }
+  onLiveTyping({actor,typing}){
+    if(!actor)return;
+    if(typing){this.ui.setChatTyping(actor);clearTimeout(this.remoteTypingTimer);this.remoteTypingTimer=setTimeout(()=>this.ui.setChatTyping(null),4500);}
+    else this.clearRemoteTyping();
+  }
+  onLiveReaction({actor,kind}){
+    const spec=REACTIONS[kind];if(!spec||!this.characters||!actor)return;
+    this.characters.performRemoteReaction(actor,kind,{duration:1.9});
+    this.reactions?.spawnFloat(actor,spec,'reply');
+    this.audio?.effect?.(spec.sound);
+    this.ui.reactionEvent({phase:'send',kind,senderId:actor,recipientId:this.characters.activeId,glyph:spec.glyph});
+  }
+  onLiveError({error}){
+    const hi=this.ui.language==='hi';
+    const copy={
+      invalid_code:hi?'Code 4 akshar ka hona chahiye.':'The code should be 4 characters.',
+      not_found:hi?'Ye room code nahi mila — dobara check karo.':'That room code was not found — check it again.',
+      full:hi?'Ye room already bhar chuka hai.':'That room is already full.',
+      busy:hi?'Abhi bahut saare rooms khule hain — thodi der baad try karo.':'Too many rooms right now — try again shortly.',
+      timeout:hi?'Live server se connection nahi hua — phir try karo.':'Could not reach the live server — try again.',
+      unreachable:hi?'Live server se connection nahi ho raha.':'The live server is not reachable.',
+    }[error];
+    if(copy)this.ui.toast(copy,4200);
+  }
+  updateRealtime(dt){
+    const realtime=this.realtime;if(!realtime||!this.characters||!realtime.paired)return;
+    const step=realtime.remoteStep(dt);
+    if(step)this.characters.applyRemoteState(step,dt);
+    const actor=this.characters.player;const position=actor.holder.position;
+    realtime.tick(dt,{x:position.x,y:position.y,z:position.z,heading:this.characters.heading,pose:actor.pose,activity:this.activity||''});
   }
   setActivity(kind){
     if(this.activity&&this.activity!==kind)this.exitActivity();
@@ -352,10 +530,10 @@ class IslandGame {
     if(this.mode==='trailer'){this.trailer?.update(dt,this.ui,this.settings.reducedMotion);return;}
     if(this.mode==='roam'&&this.characters&&!this.previewing&&!this.travelState){
       for(const [index,kind] of REACTION_ORDER.entries())if(this.controls.consume(`react${index+1}`))this.react(kind);
-      this.reactions?.update(dt);this.chat?.update(dt);
+      this.reactions?.update(dt);this.chat?.update(dt);this.updateRealtime(dt);
       const movement=this.controls.movement();
       if(this.controls.consume('jump'))this.characters.jump();
-      this.characters.update(dt,movement,this.cameraYaw,this.settings);this.updateFollowCamera(dt,this.controls.cameraDelta());
+      this.characters.update(dt,movement,this.cameraYaw,this.settings);this.ik?.update(dt);this.updateFollowCamera(dt,this.controls.cameraDelta());
       this.spot=nearestSpot(this.characters.player.holder.position.x,this.characters.player.holder.position.z,SPOTS);
       this.ui.prompt(this.spot);this.spot?this.ui.setLocation(this.spot.label):this.ui.setLocation(CONTENT.tagline);
       if(this.controls.consume('action'))this.interact();
@@ -412,9 +590,9 @@ class IslandGame {
     this.metrics.frames++;if(now-this.lastMetric>1500){this.metrics.fps=Math.round(this.metrics.frames*1000/(now-this.lastMetric));this.metrics.frames=0;this.lastMetric=now;}
   }
   exposeDiagnostics(){
-    window.__islandDebug=this;window.__islandDebug.setDisplacement=setDisplacement;
+    window.__islandDebug=this;window.__islandDebug.setDisplacement=setDisplacement;window.__islandDebug.setIK=setIKEnabled;
     window.__island=Object.freeze({
-      getState:()=>({ready:this.ready,mode:this.mode,activity:this.activity,character:this.characters?.activeId??this.save.selected,pov:this.pov,position:this.characters?.positions()??this.save.position,reaction:this.reactions?.debug()??null,chat:this.chat?.debug()??null,personalPhotoCount:this.personalPhotos.length,realisticCharacters:this.realisticCharacters,realClips:this.actors?Object.fromEntries(Object.entries(this.actors).map(([id,a])=>[id,a.clips.map((c)=>c.name)])):{},finale:this.finale,previewing:this.previewing,photoCount:this.hearts?.cards.length??0,heartTargetDistance:Math.max(0,...(this.hearts?.cards??[]).map(card=>card.position.distanceTo(card.userData.target))),finaleElapsed:this.finaleElapsed??0,fps:this.metrics.fps,drawCalls:this.engine.renderStats.sceneCalls,triangles:this.engine.renderStats.sceneTriangles,gc:this.performance,postfx:this.engine.postfx,shadows:this.engine.shadows,ibl:this.engine.ibl,water:this.engine.water,atmosphere:this.engine.atmosphere,nightfall:this.nightfall?{...this.nightfall,current:this.engine.night}:null,particles:this.particles?.diagnostics()??null,balloon:this.activity==='balloon'&&this.rides?.balloon?{x:this.rides.balloon.x,z:this.rides.balloon.z,altitude:this.rides.balloon.altitude,landing:this.rides.balloon.landing}:null,bike:this.activity==='bike'&&this.rides?.bike?{x:this.rides.bike.state.x,z:this.rides.bike.state.z,heading:this.rides.bike.state.heading,speed:this.rides.bike.state.speed,steer:this.rides.bike.state.steer,lean:this.rides.bike.state.lean,wheelSpin:this.rides.bike.state.wheelSpin}:null,orbit:this.activityOrbit??null,instancing:this.island?.instancing??null,trees:this.island?.trees?.totals??null,displacement:displacementDiagnostics(),render:{calls:this.engine.renderStats.sceneCalls,triangles:this.engine.renderStats.sceneTriangles,points:this.engine.renderStats.scenePoints,lines:this.engine.renderStats.sceneLines,totalCalls:this.engine.renderStats.totalCalls,totalTriangles:this.engine.renderStats.totalTriangles,postCalls:this.engine.renderStats.postCalls,postTriangles:this.engine.renderStats.postTriangles,geometries:this.engine.renderer.info.memory.geometries,textures:this.engine.renderer.info.memory.textures},rig:this.actors?Object.fromEntries(Object.entries(this.actors).map(([id,a])=>[id,{clip:a.activeAction?.getClip().name??null,time:a.activeAction?.time??0,weight:a.activeAction?.getEffectiveWeight()??0,running:a.activeAction?.isRunning()??false,tracks:a.activeAction?.getClip().tracks.length??0,position:a.holder.position.toArray(),parent:a.holder.parent?.name||a.holder.parent?.type||null,modelRotation:a.model.rotation.toArray().slice(0,3),pelvis:a.model.getObjectByName('Bip01_Pelvis')?.getWorldPosition(new THREE.Vector3()).toArray(),head:a.model.getObjectByName('Bip01_Head')?.getWorldPosition(new THREE.Vector3()).toArray(),bone:a.bones[0]&&{name:a.bones[0].name,rotation:a.bones[0].rotation.toArray().slice(0,3)}}])):{},wading:this.characters?.wading??false,externalMotion:this.characters?.externalMotion??false,camera:{position:this.engine.camera.position.toArray(),rotation:this.engine.camera.rotation.toArray().slice(0,3),fov:this.engine.camera.fov},modeDt:this.lastFrame}),
+      getState:()=>({ready:this.ready,mode:this.mode,activity:this.activity,character:this.characters?.activeId??this.save.selected,pov:this.pov,position:this.characters?.positions()??this.save.position,reaction:this.reactions?.debug()??null,chat:this.chat?.debug()??null,live:this.realtime?.debug()??null,companion:this.characters?.companion?{x:this.characters.companion.holder.position.x,y:this.characters.companion.holder.position.y,z:this.characters.companion.holder.position.z,heading:this.characters.companion.holder.rotation.y,pose:this.characters.companion.pose,reaction:this.characters.companion.reaction?.kind??null,remotePartner:this.characters.remotePartner}:null,personalPhotoCount:this.personalPhotos.length,realisticCharacters:this.realisticCharacters,realClips:this.actors?Object.fromEntries(Object.entries(this.actors).map(([id,a])=>[id,a.clips.map((c)=>c.name)])):{},finale:this.finale,previewing:this.previewing,photoCount:this.hearts?.cards.length??0,heartTargetDistance:Math.max(0,...(this.hearts?.cards??[]).map(card=>card.position.distanceTo(card.userData.target))),finaleElapsed:this.finaleElapsed??0,fps:this.metrics.fps,drawCalls:this.engine.renderStats.sceneCalls,triangles:this.engine.renderStats.sceneTriangles,gc:this.performance,postfx:this.engine.postfx,shadows:this.engine.shadows,ibl:this.engine.ibl,water:this.engine.water,atmosphere:this.engine.atmosphere,nightfall:this.nightfall?{...this.nightfall,current:this.engine.night}:null,particles:this.particles?.diagnostics()??null,balloon:this.activity==='balloon'&&this.rides?.balloon?{x:this.rides.balloon.x,z:this.rides.balloon.z,altitude:this.rides.balloon.altitude,landing:this.rides.balloon.landing}:null,bike:this.activity==='bike'&&this.rides?.bike?{x:this.rides.bike.state.x,z:this.rides.bike.state.z,heading:this.rides.bike.state.heading,speed:this.rides.bike.state.speed,steer:this.rides.bike.state.steer,lean:this.rides.bike.state.lean,wheelSpin:this.rides.bike.state.wheelSpin}:null,orbit:this.activityOrbit??null,instancing:this.island?.instancing??null,trees:this.island?.trees?.totals??null,ik:this.ik?.diagnostics()??null,displacement:displacementDiagnostics(),render:{calls:this.engine.renderStats.sceneCalls,triangles:this.engine.renderStats.sceneTriangles,points:this.engine.renderStats.scenePoints,lines:this.engine.renderStats.sceneLines,totalCalls:this.engine.renderStats.totalCalls,totalTriangles:this.engine.renderStats.totalTriangles,postCalls:this.engine.renderStats.postCalls,postTriangles:this.engine.renderStats.postTriangles,geometries:this.engine.renderer.info.memory.geometries,textures:this.engine.renderer.info.memory.textures},rig:this.actors?Object.fromEntries(Object.entries(this.actors).map(([id,a])=>[id,{clip:a.activeAction?.getClip().name??null,time:a.activeAction?.time??0,weight:a.activeAction?.getEffectiveWeight()??0,running:a.activeAction?.isRunning()??false,tracks:a.activeAction?.getClip().tracks.length??0,position:a.holder.position.toArray(),parent:a.holder.parent?.name||a.holder.parent?.type||null,modelRotation:a.model.rotation.toArray().slice(0,3),pelvis:a.model.getObjectByName('Bip01_Pelvis')?.getWorldPosition(new THREE.Vector3()).toArray(),head:a.model.getObjectByName('Bip01_Head')?.getWorldPosition(new THREE.Vector3()).toArray(),bone:a.bones[0]&&{name:a.bones[0].name,rotation:a.bones[0].rotation.toArray().slice(0,3)}}])):{},wading:this.characters?.wading??false,externalMotion:this.characters?.externalMotion??false,camera:{position:this.engine.camera.position.toArray(),rotation:this.engine.camera.rotation.toArray().slice(0,3),fov:this.engine.camera.fov},modeDt:this.lastFrame}),
     });
   }
 }

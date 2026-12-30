@@ -28,6 +28,17 @@ Upload **`dist/`** to a static HTTPS host such as Netlify/Vercel or a GitHub Pag
 
 `dist` is generated; it is intentionally not committed to this non-git supplied workspace. The production host is not deployed automatically.
 
+### Play together, live (two phones)
+
+The game includes a small **Socket.IO** live mode so Shubham and Shubhiii can play together in real time — moving on the same island, chatting for real and sending reactions.
+
+- **Development:** `npm run dev` mounts the live server on Vite's own port (5173), so live play works straight away.
+- **Production:** `npm run build`, then `npm start` (serves `dist/` and Socket.IO from one server on port 8080, or `PORT=...`). Open the printed link on both phones; both phones must reach the same server address.
+- On one phone tap **♥** in the header (*Saath khelo*) → **Room banao** → share the 4-character code or the **Link copy karo** link. On the other phone open that link (or type the code and press **Join**).
+- Each person gets their own character (Shubhiii / Shubham); the partner's character is driven live by their phone — position, walking/running/jumping pose, chat messages, typing dots and reactions.
+- Open **Chat** to talk for real: messages travel through Socket.IO with a typing indicator and unread badge. The scripted companion replies are used only when playing solo.
+- A static-only host (Netlify/Vercel/GitHub Pages) cannot run Socket.IO. Host the `npm start` server (any Node host that supports WebSockets) for live mode; solo play keeps working on a static host.
+
 ## How to play
 
 | Action | Desktop | Mobile |
@@ -44,7 +55,7 @@ Upload **`dist/`** to a static HTTPS host such as Netlify/Vercel or a GitHub Pag
 
 The minimap offers **quick travel** between activity spots. Destination travel moves to the location, but boarding/sitting is deliberately a second action. During boat/balloon travel, only the appropriate driving controls are accepted; Return/Dock/Land safely restores walking/camera. Boarding the balloon keeps it on the ground until you hold a flight control—there is no automatic takeoff or drift. Letting go stops the balloon; a quick tap gives one small step. **Land here** gently descends and puts both characters back beside it.
 
-You can choose Boy or Shubhiii and switch first-/third-person views on one device. The other character follows and joins activities. This is **not online multiplayer**.
+You can choose Boy or Shubhiii and switch first-/third-person views on one device. The other character follows and joins activities. Solo play is local; for real-time two-phone play use the **♥ Saath khelo** live room over Socket.IO (see *Play together, live* above).
 
 ## Personalize it
 
@@ -125,6 +136,26 @@ The island's trees are no longer two stacked icosahedrons — `src/trees.js` gro
 - **Alpha-masked leaves:** each tree emits clustered leaf anchors near its tips, rendered as instanced quads textured with a procedurally painted 256² leaf-cluster canvas. The quad uses `alphaTest 0.42` (cutout, not transparency sorting), `DoubleSide`, and a matching `MeshDepthMaterial` with the same map + alphaTest so the cut-out leaf shape casts the shadow instead of a solid square. Transparent corners (verified by the pure `leafAlphaAt` / `leafCoverage` helpers) keep the silhouette irregular.
 - `window.__island.getState().trees` (also `instancing.trees`) reports `{ variants, trees, branches, leaves, leafTexture }`. Verify with `node scripts/verify-trees.mjs` while the server is running (desktop low/high, mobile low, alpha-mask material checks, and a pixel diff against the previous icosahedron-crown release; report in `test-results/trees-verification.json`).
 - **Measured (Chromium software rendering, spawn view):** 66 trees across 4 variants, 88 branch segments, **3827 instanced leaf cards** (low and high share the same prototypes); versus the previous icosahedron crowns **4.6% pixels changed (desktop low) / 5.0% (desktop high)**, mean absolute luminance diff 3.64 / 2.78; scene draws 204 (low and high) and 192 on mobile; leaf cutout `alphaTest 0.42` with depth mask; zero page errors. Screenshots `test-results/screenshots/trees-desktop-low.png`, `trees-desktop-high.png`, `trees-mobile-low.png`.
+
+### Inverse kinematics (foot planting + look-at)
+
+`src/ik.js` solves the characters' Rocketbox skeleton after every animation update, and `src/ground.js` provides the analytic walkable-surface height it aims at.
+
+- **Foot planting (analytic two-bone leg IK):** each leg (`Bip01_L/R_Thigh → Calf → Foot`) is solved in world space so the ankle reaches `groundHeightAt(x, z) + rest ankle clearance` (the clearance is measured once per actor from the load-time rest pose). The island's walkable surfaces sit above the rig origin — approach road 0.08 m, town road 0.083 m, plaza 0.105 m, dock deck 0.24 m — so animated feet previously sank into roads and planks; now they are lifted up to `FOOT_IK.maxLift` (0.26 m) with the knee keeping its animated bend plane. Feet already lifted by the walk cycle are above the target and never dragged down, wading/swimming and ride poses are skipped, and `weight` ramps with the lift so transitions stay smooth.
+- **Ground query (`groundHeightAt`):** mirror of the island discs — dock 0.24, plaza 0.105, town road 0.083, approach road 0.08, ring road 0.073, lawn 0.035, beach −0.11, shallows −0.34 (where wading lowers the rig). No raycasts needed.
+- **Look-at (aim IK):** while standing still, neck (`Bip01_Neck`, 42 %) and head (`Bip01_Head`, 58 %) turn toward the partner's head with a clamped, eased aim (yaw ±31.5°, pitch ±17°, 14 m range, 3.2 / 5.5 s⁻¹ fade in/out), applied as world-space deltas on top of the animated pose. Walk/run/jump/swim and rides withdraw the glance.
+- **Frame-local by design:** both the clips (idle/walk animate thigh, calf, foot, neck and head quaternions) and IK write the same bone quaternions after each `mixer.update()`, so corrections never accumulate; nothing is allocated per frame (shared scratch vectors).
+- **A/B switch + diagnostics:** `?ik=off` or `window.__islandDebug.setIK(false)` disables both solvers without reloading; `window.__island.getState().ik` reports `{ enabled, frames, maxLift, actors: { girl|boy: { legs, hasLookBones, clearance, lift, feetCorrected, lookAt } } }`. Verify with `node scripts/verify-ik.mjs` while the server is running (spawn view on/off, zoomed close-up, dock-deck teleport, desktop high, mobile low, `?ik=off`; report in `test-results/ik-verification.json`).
+- **Measured (Chromium software rendering, 1024×640, low, spawn view = approach road 0.08 m):** both actors loaded 2 leg chains + neck/head bones (rest ankle clearance girl 0.095 m, boy 0.102 m); on the road foot planting lifts feet **0.073–0.077 m** and look-at settles to **0.93–0.99**; on the dock deck (0.24 m) lifts reach **0.237–0.244 m** (clamped at 0.26 m); same-run IK off vs on changes **8.0–10.6% of spawn-view pixels** and **20.1% of the dock character crop** (mean abs luminance diff 4.38–4.99 spawn, 12.71 dock crop), zoomed close-up **2.4%**; `?ik=off` boots with `enabled:false`, lift/lookAt 0; desktop high and mobile low active with zero page errors. Screenshots `test-results/screenshots/ik-on.png`, `ik-off.png`, `ik-close-on.png`, `ik-close-off.png`, `ik-dock-on.png`, `ik-dock-off.png`, `ik-mobile-low.png`; report `test-results/ik-verification.json`.
+
+### High-poly detailed geometry
+
+The island's structures are no longer plain boxes: `src/instancing.js` adds two shared detail primitives and `src/island.js` builds a full architectural detail layer on top of them.
+
+- **Chamfered box (`UNIT_GEOMETRY.chamferBox`, `createChamferBoxGeometry`):** a closed 44-triangle bevelled unit cube (6 inset faces + 12 edge chamfers + 8 corner planes, flat face normals, outward winding). Chamfers catch the key light, so mouldings read as crafted stone/wood instead of raw blocks; every instance still scales one shared geometry.
+- **Torus rings (`UNIT_GEOMETRY.torus`):** cached unit-radius rings with the tube ratio quantised to 0.01 steps, so bezels, rails, ladder hoops and rims share a handful of geometries. Ring, chamfer and beam helpers in `island.js` build and count the detail layer (`instancing.details`).
+- **What got detailed:** tower (stepped plinths, 3 string courses, corner pilasters with bases/capitals, dentil frieze, eave brackets, gilded spire ribs, dressed windows with sills/lintels, carved plaque, weather vane, clock bezel rings); 10 houses (chamfered stone plinths, staggered corner quoins, belt course, eave fascia + rafter tails, roof hip ridges + apex finial, window sills/lintels/shutters, door jambs + step, flower boxes, corbelled cornices, capped chimneys, shop posts + lanterns); 18 street lamps (cast-iron bases, collars, scroll braces, lantern cages); dock (stringers, edge trims, rope coils, diagonal braces, mooring bollards, boarding ladder, lamp bases); bench (chamfered slats, iron feet, armrest knobs); dance floor (stepped stone drum, moulded kerb, column bases/capitals, finials); boat (mast, boom, bowsprit, stays, life ring, cleats); balloon (basket rim, corner guards, burner frame, envelope band + suspension lines, crown ring); plaza/road kerbs and 12 roadside bollards; distant islands with secondary peaks and cliffs; signs with framed boards and gold finials.
+- **Measured (Chromium, desktop low, spawn view):** **1053 detail pieces** — 619 chamfers, 22 rings, 85 beams — collapsed with the rest of the scene by `instanceStatic` into **89 batches / 1424 instanced meshes** (65 loose meshes + 100 instanced meshes / 5543 instances total incl. trees and particle sources); scene draws 284, triangles 204,236 (low) / 216,140 (high), 270 / 201,402 on mobile; **12.8% pixels changed (desktop low) / 14.1% (desktop high)** versus the previous release, mean absolute luminance diff 6.92 / 6.33; zero page errors. Report `test-results/detail-verification.json`, screenshots `test-results/screenshots/detail-desktop-low.png`, `detail-desktop-high.png`, `detail-mobile-low.png`.
 
 ### Displacement mapping (parallax occlusion)
 

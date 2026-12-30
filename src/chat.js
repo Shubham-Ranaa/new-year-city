@@ -213,7 +213,7 @@ export class ChatSystem {
     if (this.opened) this.close(); else this.open();
   }
 
-  send(raw, { fromId } = {}) {
+  send(raw, { fromId, autoReply = true } = {}) {
     if (!this.characters) return null;
     const text = sanitizeChatText(raw);
     if (!text) return null;
@@ -222,13 +222,29 @@ export class ChatSystem {
     if (!recipientId || !this.characters.actors?.[senderId]) return null;
     const message = this.pushMessage(senderId, recipientId, text, { reply: false });
     this.audio?.effect?.('tap');
-    const delay = CHAT_TIMING.typingDelay + Math.min(CHAT_TIMING.replyMax, CHAT_TIMING.replyBase + text.length * CHAT_TIMING.replyPerChar);
-    this.queue.push({ text, fromId: senderId, recipientId, elapsed: 0, delay, typing: false });
+    if (autoReply) {
+      const delay = CHAT_TIMING.typingDelay + Math.min(CHAT_TIMING.replyMax, CHAT_TIMING.replyBase + text.length * CHAT_TIMING.replyPerChar);
+      this.queue.push({ text, fromId: senderId, recipientId, elapsed: 0, delay, typing: false });
+    }
     this.ui?.chatEvent?.({ type: 'send', message });
     return message;
   }
 
-  pushMessage(fromId, recipientId, text, { reply = false } = {}) {
+  /** A real message from the partner's phone (live room): deliver it, no scripted reply. */
+  receive(raw, { fromId } = {}) {
+    if (!this.characters) return null;
+    const text = sanitizeChatText(raw);
+    if (!text) return null;
+    const senderId = fromId ?? partnerIdOf(this.characters.activeId);
+    const recipientId = partnerIdOf(senderId);
+    if (!recipientId || !this.characters.actors?.[senderId]) return null;
+    const message = this.pushMessage(senderId, recipientId, text, { reply: true, remote: true });
+    this.audio?.effect?.('tap');
+    this.ui?.chatEvent?.({ type: 'reply', message });
+    return message;
+  }
+
+  pushMessage(fromId, recipientId, text, { reply = false, remote = false } = {}) {
     const message = {
       id: ++this.sequence,
       from: fromId,
@@ -236,6 +252,7 @@ export class ChatSystem {
       text,
       at: Number(this.elapsed.toFixed(2)),
       reply,
+      remote,
     };
     this.messages.push(message);
     if (this.messages.length > CHAT_LIMITS.history) this.messages.shift();
@@ -406,6 +423,13 @@ export class ChatSystem {
     }
     this.layoutBubbles();
     return node;
+  }
+
+  /** Stop scripted replies that are still typing (a real partner joined the live room). */
+  cancelPending() {
+    this.queue.length = 0;
+    if (this.typingActor || this.typingBubble) this.setTyping(null);
+    this.layoutBubbles?.();
   }
 
   cancel() {
