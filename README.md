@@ -126,6 +126,16 @@ The island's trees are no longer two stacked icosahedrons — `src/trees.js` gro
 - `window.__island.getState().trees` (also `instancing.trees`) reports `{ variants, trees, branches, leaves, leafTexture }`. Verify with `node scripts/verify-trees.mjs` while the server is running (desktop low/high, mobile low, alpha-mask material checks, and a pixel diff against the previous icosahedron-crown release; report in `test-results/trees-verification.json`).
 - **Measured (Chromium software rendering, spawn view):** 66 trees across 4 variants, 88 branch segments, **3827 instanced leaf cards** (low and high share the same prototypes); versus the previous icosahedron crowns **4.6% pixels changed (desktop low) / 5.0% (desktop high)**, mean absolute luminance diff 3.64 / 2.78; scene draws 204 (low and high) and 192 on mobile; leaf cutout `alphaTest 0.42` with depth mask; zero page errors. Screenshots `test-results/screenshots/trees-desktop-low.png`, `trees-desktop-high.png`, `trees-mobile-low.png`.
 
+### Displacement mapping (parallax occlusion)
+
+Every procedural pattern in `src/proceduralTextures.js` now carries a physical `displace` depth (metres), and the triplanar shader marches it:
+
+- **Parallax-occlusion march:** `triParallax()` steps the pattern's height map along the view ray (6 fixed steps with early exit, step length clamped to 0.085 tile UV) plus one linear refinement step. The visible surface point shifts in the dominant triplanar axis (`triP.zy`, `triP.xz` or `triP.xy`), so albedo, roughness, bump and parallax all read the same shifted texel — cobblestone domes, roof tile lips, plank gaps and stone blocks show real depth instead of a flat bump illusion.
+- **View vector in triplanar space:** the vertex stage computes the camera position in mesh-local space (`inverse( modelMatrix ) * cameraPosition`) and passes `vTriView` in the same axes as the triplanar sample coordinates, for both instanced anchors and non-instanced meshes (terrain, plaza, rotors).
+- **Per-pattern depth:** plaster 0.012 m, wood 0.016, paving 0.018, sand 0.020, foliage 0.022, roof 0.028, stone 0.040, grass 0.045, cobble 0.050, metal 0.006. 46 patterned materials were compiled with the displacement uniform in the desktop scene (33 on mobile).
+- **Runtime toggle without recompiles:** each material owns one shared uniform (`displacementUniformFor`) tracked by `setDisplacement(enabled, scale)`; `?displacement=off` disables at boot. Diagnostics via `window.__island.getState().displacement` (`enabled`, `scale`, `steps`, `compiledMaterials`, per-pattern metres). A/B with `node scripts/verify-displacement.mjs` while the server is running.
+- **Measured (Chromium software rendering, 1024×640, low, spawn view, same-run on/off):** **28.2% pixels changed** (20.3% brighter, 11.9% darker), mean absolute luminance diff **8.98**; desktop high + mobile low active; `?displacement=off` verified off; zero page errors. Report `test-results/displacement-verification.json`, screenshots `test-results/screenshots/displacement-on.png`, `displacement-off.png`, `displacement-desktop-low.png`, `displacement-desktop-high.png`, `displacement-mobile-low.png`.
+
 ### Colour grading and night falls
 
 `src/grade.js` adds a cinematic colour grade pass and `src/tower.js` drives the world through a real New Delhi day/night cycle:

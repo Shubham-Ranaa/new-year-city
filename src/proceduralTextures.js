@@ -80,6 +80,7 @@ const PATTERN_BUILDERS = {
   plaster: {
     scale: 0.36,
     bump: 2.6,
+    displace: 0.012,
     sample(u, v) {
       const mottle = fbm(u, v, 4, 31, 4);
       const grain = noise2(u, v, 40, 40, 57);
@@ -93,6 +94,7 @@ const PATTERN_BUILDERS = {
   roof: {
     scale: 0.5,
     bump: 3.6,
+    displace: 0.028,
     sample(u, v) {
       const { tile, lx, ly } = tileCoords(u, v, 8, 9, true);
       const lip = ly > 0.93 ? (ly - 0.93) / 0.07 : 0;
@@ -109,6 +111,7 @@ const PATTERN_BUILDERS = {
   wood: {
     scale: 0.42,
     bump: 2.9,
+    displace: 0.016,
     sample(u, v) {
       const row = Math.floor(v * 6);
       const rowWrapped = ((row % 6) + 6) % 6;
@@ -127,6 +130,7 @@ const PATTERN_BUILDERS = {
   stone: {
     scale: 0.32,
     bump: 3.1,
+    displace: 0.04,
     sample(u, v) {
       const { tile, lx, ly } = tileCoords(u, v, 3, 5, true);
       const mortar = lx < 0.03 || lx > 0.97 || ly < 0.05 || ly > 0.95;
@@ -140,6 +144,7 @@ const PATTERN_BUILDERS = {
   cobble: {
     scale: 0.5,
     bump: 4,
+    displace: 0.05,
     sample(u, v) {
       const { tile, lx, ly } = tileCoords(u, v, 7, 7, true);
       const dx = lx - 0.5;
@@ -159,6 +164,7 @@ const PATTERN_BUILDERS = {
   grass: {
     scale: 0.2,
     bump: 3.6,
+    displace: 0.045,
     sample(u, v) {
       const patch = fbm(u, v, 4, 113, 4);
       const clump = noise2(u, v, 13, 13, 131);
@@ -179,6 +185,7 @@ const PATTERN_BUILDERS = {
   sand: {
     scale: 0.33,
     bump: 1.7,
+    displace: 0.02,
     sample(u, v) {
       const fine = noise2(u, v, 72, 72, 151);
       const ripple = Math.sin((fract(v) * 6 + noise2(u, v, 4, 4, 157) * 0.9) * Math.PI * 2) * 0.5 + 0.5;
@@ -191,6 +198,7 @@ const PATTERN_BUILDERS = {
   metal: {
     scale: 0.6,
     bump: 1.3,
+    displace: 0.006,
     sample(u, v) {
       const streak = noise2(u, v, 3, 46, 173) * 0.65 + noise2(u, v, 7, 80, 179) * 0.35;
       const shade = clamp01(0.9 + (streak - 0.5) * 0.07);
@@ -202,6 +210,7 @@ const PATTERN_BUILDERS = {
   foliage: {
     scale: 0.62,
     bump: 4.4,
+    displace: 0.022,
     sample(u, v) {
       const clump = noise2(u, v, 7, 7, 191) * 0.55 + noise2(u, v, 5, 5, 193) * 0.45;
       const leaves = noise2(u, v, 17, 17, 197) * 0.6 + noise2(u, v, 31, 31, 199) * 0.4;
@@ -224,6 +233,7 @@ const PATTERN_BUILDERS = {
   paving: {
     scale: 0.18,
     bump: 2.7,
+    displace: 0.018,
     sample(u, v) {
       const { tile, lx, ly } = tileCoords(u, v, 4, 4, true);
       const joint = lx < 0.025 || lx > 0.975 || ly < 0.035 || ly > 0.965;
@@ -237,7 +247,7 @@ const PATTERN_BUILDERS = {
 };
 
 export const PROCEDURAL_PATTERNS = Object.freeze(Object.fromEntries(
-  Object.entries(PATTERN_BUILDERS).map(([name, def]) => [name, Object.freeze({ name, scale: def.scale, bump: def.bump })]),
+  Object.entries(PATTERN_BUILDERS).map(([name, def]) => [name, Object.freeze({ name, scale: def.scale, bump: def.bump, displace: def.displace })]),
 ));
 
 /** Sample a pattern at normalized texture coordinates. Exposed for tests/tools. */
@@ -338,6 +348,7 @@ function createMaps(name, builder, anisotropy) {
     name,
     scale: builder.scale,
     bump: builder.bump,
+    displace: builder.displace ?? 0.02,
     color: makeTexture(colorCanvas, THREE.SRGBColorSpace),
     roughness: makeTexture(roughCanvas, THREE.NoColorSpace),
     height: makeTexture(heightCanvas, THREE.NoColorSpace),
@@ -354,20 +365,68 @@ export function getProceduralPattern(name, anisotropy = 4) {
   return patternCache.get(key);
 }
 
+const PARALLAX_STEPS = 6;
+const displacementState = { enabled: true, scale: 1, userSet: false, uniforms: new Set() };
+
+/** `?displacement=off` gives an A/B switch without rebuilding any material. */
+export function requestedDisplacementMode(search = typeof location !== 'undefined' ? location.search : '') {
+  return new URLSearchParams(search).get('displacement') === 'off' ? 'off' : 'full';
+}
+
+function displacementValue(base) {
+  return displacementState.enabled ? base * displacementState.scale : 0;
+}
+
+/** Toggle parallax-occlusion displacement at runtime (same-run A/B verification). */
+export function setDisplacement(enabled, scale = 1) {
+  displacementState.enabled = Boolean(enabled);
+  displacementState.scale = Number.isFinite(scale) ? Math.max(0, scale) : 1;
+  displacementState.userSet = true;
+  for (const uniform of displacementState.uniforms) uniform.value = displacementValue(uniform.baseDisplacement ?? 0);
+  return displacementDiagnostics();
+}
+
+/** One shared displacement uniform per material so runtime toggles need no recompile. */
+export function displacementUniformFor(material, base) {
+  let uniform = material.userData.triDisplaceUniform;
+  if (!uniform) {
+    uniform = { value: displacementValue(base), baseDisplacement: base };
+    material.userData.triDisplaceUniform = uniform;
+    displacementState.uniforms.add(uniform);
+  }
+  return uniform;
+}
+
+/** Displacement settings and the per-pattern depth in metres currently applied. */
+export function displacementDiagnostics() {
+  return {
+    enabled: displacementState.enabled,
+    scale: displacementState.scale,
+    steps: PARALLAX_STEPS,
+    compiledMaterials: displacementState.uniforms.size,
+    patterns: Object.fromEntries(Object.entries(PATTERN_BUILDERS).map(([name, def]) => [name, +displacementValue(def.displace ?? 0).toFixed(4)])),
+  };
+}
+
 export const TRIPLANAR_VERTEX_HEAD = `
 varying vec3 vTriPos;
 varying vec3 vTriNormal;
+varying vec3 vTriView;
 varying mat3 vTriBasis;
 `;
 
 export const TRIPLANAR_VERTEX_SAMPLE = `
 vec3 triN = objectNormal;
+// Camera position in the mesh's local space; both branches need a view vector
+// expressed in the same axes as the triplanar sample coordinates.
+vec3 triCamLocal = ( inverse( modelMatrix ) * vec4( cameraPosition, 1.0 ) ).xyz;
 #ifdef USE_INSTANCING
   // Instanced anchors already bake the metric scale into each instance matrix.
   vec4 triLocal = instanceMatrix * vec4( transformed, 1.0 );
   triN = mat3( instanceMatrix ) * triN;
   // Anchor-local coordinates -> view space for bump perturbation.
   mat3 triViewBasis = mat3( modelViewMatrix );
+  vTriView = triCamLocal - triLocal.xyz;
 #else
   // Non-instanced meshes (terrain cylinders, plaza, rings, hull) carry scale in
   // modelMatrix. Use its rotation/scale but drop translation so texel density
@@ -376,6 +435,7 @@ vec3 triN = objectNormal;
   vec4 triLocal = vec4( mat3( modelMatrix ) * transformed, 1.0 );
   // Coordinates/deltas are already in world axes, so convert to view with viewMatrix.
   mat3 triViewBasis = mat3( viewMatrix );
+  vTriView = mat3( modelMatrix ) * ( triCamLocal - transformed );
 #endif
 vTriPos = triLocal.xyz;
 // Rotate the object-space normal into world axes too: rotated planes (roads)
@@ -390,9 +450,11 @@ uniform sampler2D triRough;
 uniform sampler2D triHeight;
 uniform float triScale;
 uniform float triBump;
+uniform float triDisplace;
 uniform vec3 triTint;
 varying vec3 vTriPos;
 varying vec3 vTriNormal;
+varying vec3 vTriView;
 varying mat3 vTriBasis;
 vec3 triWeights( vec3 n ) {
   vec3 w = pow( abs( n ), vec3( 4.0 ) );
@@ -404,12 +466,54 @@ vec3 triSample( sampler2D tex, vec3 p, vec3 w, float s ) {
   vec3 cz = texture2D( tex, p.xy * s ).rgb;
   return cx * w.x + cy * w.y + cz * w.z;
 }
+// Parallax-occlusion displacement: march the height map along the view ray and
+// return how far (in tile UV units) the visible surface point shifts, so cobbles,
+// roof tiles, planks and stone blocks show real depth below the surface instead
+// of only a bump-normal illusion. A constant ${PARALLAX_STEPS}-step loop with early exit keeps it
+// mobile friendly; triDisplace is the marched depth in metres.
+vec2 triParallax( vec2 uv, vec2 viewPlane, float viewDepth ) {
+  float slope = min( 3.5, 1.0 / max( viewDepth, 0.08 ) );
+  vec2 stepUv = viewPlane * slope * ( triDisplace * triScale / ${PARALLAX_STEPS.toFixed(1)} );
+  float stepLen = length( stepUv );
+  if ( stepLen > 0.085 ) stepUv *= 0.085 / stepLen;
+  float layerStep = 1.0 / ${PARALLAX_STEPS.toFixed(1)};
+  float layer = 0.0;
+  vec2 cur = uv;
+  float h = texture2D( triHeight, cur ).r;
+  for ( int i = 0; i < ${PARALLAX_STEPS}; i++ ) {
+    if ( layer >= h ) break;
+    layer += layerStep;
+    cur -= stepUv;
+    h = texture2D( triHeight, cur ).r;
+  }
+  vec2 prev = cur + stepUv;
+  float prevH = texture2D( triHeight, prev ).r;
+  float afterDepth = h - layer;
+  float beforeDepth = prevH - layer + layerStep;
+  float denom = afterDepth - beforeDepth;
+  float weight = abs( denom ) < 1e-4 ? 0.0 : clamp( afterDepth / denom, 0.0, 1.0 );
+  return mix( cur, prev, weight ) - uv;
+}
 `;
 
 export const TRIPLANAR_FRAGMENT_COLOR = `
 vec3 triP = vTriPos;
 vec3 triNw = normalize( vTriNormal );
 vec3 triW = triWeights( triNw );
+vec3 triViewDir = normalize( vTriView );
+if ( triDisplace > 0.0 && dot( triViewDir, triViewDir ) > 0.01 ) {
+  vec2 triShift;
+  if ( triW.x >= triW.y && triW.x >= triW.z ) {
+    triShift = triParallax( triP.zy * triScale, triViewDir.zy, triViewDir.x * sign( triNw.x ) );
+    triP.zy += triShift / triScale;
+  } else if ( triW.y >= triW.z ) {
+    triShift = triParallax( triP.xz * triScale, triViewDir.xz, triViewDir.y * sign( triNw.y ) );
+    triP.xz += triShift / triScale;
+  } else {
+    triShift = triParallax( triP.xy * triScale, triViewDir.xy, triViewDir.z * sign( triNw.z ) );
+    triP.xy += triShift / triScale;
+  }
+}
 diffuseColor.rgb *= triSample( triColor, triP, triW, triScale ) * triTint;
 `;
 
@@ -458,6 +562,8 @@ export function applyProceduralPattern(material, patternName, anisotropy = 4) {
     return false;
   }
   material.userData.proceduralPattern = patternName;
+  if (!displacementState.userSet && requestedDisplacementMode() === 'off') displacementState.enabled = false;
+  const displace = pattern.displace ?? 0;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.triColor = { value: pattern.color };
     shader.uniforms.triRough = { value: pattern.roughness };
@@ -465,6 +571,9 @@ export function applyProceduralPattern(material, patternName, anisotropy = 4) {
     shader.uniforms.triScale = { value: pattern.scale };
     shader.uniforms.triBump = { value: pattern.bump };
     shader.uniforms.triTint = { value: new THREE.Vector3(tint[0], tint[1], tint[2]) };
+    // One shared uniform object per material so setDisplacement can toggle all
+    // compiled surfaces at runtime without rebuilding programs.
+    shader.uniforms.triDisplace = displacementUniformFor(material, displace);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${TRIPLANAR_VERTEX_HEAD}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${TRIPLANAR_VERTEX_SAMPLE}`);
@@ -474,7 +583,7 @@ export function applyProceduralPattern(material, patternName, anisotropy = 4) {
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${TRIPLANAR_FRAGMENT_ROUGHNESS}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${TRIPLANAR_FRAGMENT_BUMP}`);
   };
-  material.customProgramCacheKey = () => 'triplanar-procedural-v1';
+  material.customProgramCacheKey = () => 'triplanar-procedural-v2-parallax';
   material.needsUpdate = true;
   return true;
 }
