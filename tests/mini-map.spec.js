@@ -44,7 +44,7 @@ async function inspectLayout(page) {
 }
 
 function expectCleanLayout(layout) {
-  expect(layout.pins).toHaveLength(5);
+  expect(layout.pins).toHaveLength(6);
   for (const pin of layout.pins) {
     expect(pin.text).toBe(pin.glyph);
     expect(pin.text.length).toBeLessThanOrEqual(2);
@@ -96,8 +96,9 @@ test('minimap stays readable and tracks both characters live', async ({ page }) 
 
   let layout = await inspectLayout(page);
   expectCleanLayout(layout);
-  expect(layout.pins.map((pin) => pin.text)).toEqual(['✦', '♪', '♧', '▱', '≈']);
+  expect(layout.pins.map((pin) => pin.text)).toEqual(['✦', '♪', '♧', '▱', '≈', '🚲']);
   expect(layout.pins.find((pin) => pin.place === 'bench')?.label).toBe('Hamara letter');
+  expect(layout.pins.find((pin) => pin.place === 'bike')?.label).toBe('Bicycle');
   const girlPin = layout.pins.find((pin) => pin.place === 'tower');
 
   // Both markers sit at their characters' live world positions.
@@ -142,8 +143,9 @@ test('minimap stays readable and tracks both characters live', async ({ page }) 
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('our-new-year-island:v1')).settings.language)).toBe('en');
   layout = await inspectLayout(page);
   expectCleanLayout(layout);
-  expect(layout.pins.map((pin) => pin.text)).toEqual(['✦', '♪', '♧', '▱', '≈']);
+  expect(layout.pins.map((pin) => pin.text)).toEqual(['✦', '♪', '♧', '▱', '≈', '🚲']);
   expect(layout.pins.find((pin) => pin.place === 'bench')?.label).toBe('Our letter');
+  expect(layout.pins.find((pin) => pin.place === 'bike')?.label).toBe('Bicycle');
   expect(layout.pins.find((pin) => pin.place === 'bench')?.aria).toContain('Our letter');
   expect(girlPin).toBeTruthy();
 

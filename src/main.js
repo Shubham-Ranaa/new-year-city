@@ -13,6 +13,7 @@ import { Trailer } from './trailer.js';
 import { IslandAudio } from './audio.js';
 import { BoatRide } from './boat.js';
 import { BalloonRide } from './balloon.js';
+import { BikeRide } from './bike.js';
 import { LetterScene } from './letter.js';
 import { DanceScene } from './dance.js';
 import { MidnightClock } from './tower.js';
@@ -25,13 +26,14 @@ import { ReactionSystem, REACTION_ORDER, isReactionKind } from './reactions.js';
 const TRAVEL = {
   tower: { x: 0, y: 0, z: 0.5 }, dance: { x: 15, y: 0, z: 10.2 },
   boat: { x: 2, y: 0.27, z: 100 }, bench: { x: -14, y: 0, z: 83.4 }, balloon: { x: -34, y: 0, z: 12.5 },
+  bike: { x: 0, y: 0, z: 42 },
 };
 
 class IslandGame {
   constructor() {
     this.ui=new UI();this.store=new SaveStore();this.save=this.store.load();this.settings=this.save.settings;
     this.mode='loading';this.ready=false;this.activity=null;this.photo=null;this.previewing=false;this.finale=false;
-    this.cameraYaw=0;this.cameraPitch=0.22;this.cameraDistance=5.8;this.pov=this.save.pov;this.elapsed=0;this.elapsedSave=0;
+    this.cameraYaw=0;this.cameraPitch=0.22;this.cameraDistance=5.8;this.activityOrbit={yaw:0,pitch:0,zoom:1};this.pov=this.save.pov;this.elapsed=0;this.elapsedSave=0;
     this.metrics={frames:0,started:performance.now(),fps:0};this.lastMetric=performance.now();this.personalPhotos=[];this.flightPress={};this.reactions=null;
   }
 
@@ -159,6 +161,8 @@ class IslandGame {
     }
     this.reactions??=new ReactionSystem({characters:this.characters,camera:this.engine.camera,ui:this.ui,audio:this.audio});
     this.reactions.attach(this.characters);this.reactions.setCamera(this.engine.camera);
+    // Keep our bicycle parked in the world, ready to ride whenever we walk past.
+    this.rides=this.rides??{};this.rides.bike??=new BikeRide(this.characters,this.island);
     this.pov=this.save.pov;this.characters.setPOV(this.pov);this.cameraYaw=0;this.cameraPitch=0.24;this.cameraDistance=5.8;
     this.updateFollowCamera(1,{x:0,y:0,zoom:0});
     this.setMode('roam');this.ui.setLocation(CONTENT.tagline);this.ui.$('character-select').value=this.save.selected;this.ui.toast(`Welcome home, ${this.save.selected==='girl'?this.names.girlfriend:'Shubham'}. The whole little island is yours.`);
@@ -179,10 +183,11 @@ class IslandGame {
     if(this.activity&&this.activity!==kind)this.exitActivity();
     this.reactions?.cancel();this.activity=kind;this.rides=this.rides??{};
     if(!this.rides[kind]){
-      const constructors={boat:()=>new BoatRide(this.characters,this.island),balloon:()=>new BalloonRide(this.characters,this.island),bench:()=>new LetterScene(this.characters,this.ui,this.audio,this.letterData,{onClose:()=>this.exitActivity()}),dance:()=>new DanceScene(this.characters,this.engine.scene)};
+      const constructors={boat:()=>new BoatRide(this.characters,this.island),balloon:()=>new BalloonRide(this.characters,this.island),bike:()=>new BikeRide(this.characters,this.island),bench:()=>new LetterScene(this.characters,this.ui,this.audio,this.letterData,{onClose:()=>this.exitActivity()}),dance:()=>new DanceScene(this.characters,this.engine.scene)};
       this.rides[kind]=constructors[kind]();
     }
     // Activities are re-entered, but entered exactly once per transition.
+    this.activityOrbit={yaw:0,pitch:0,zoom:1};
     this.rides[kind].enter();
     this.setMode('activity');this.ui.showActivity(kind);this.ui.prompt(null);this.audio.effect('tap');
     this.save=this.store.update({discovered:{...this.save.discovered,[kind==='bench'?'letter':kind]:true}});
@@ -204,7 +209,7 @@ class IslandGame {
     if(!this.activity)return;
     const previous=this.activity;const ride=this.rides?.[previous];
     if(previous==='bench'){if(this.finale)ride.detach();else ride.dispose();}else ride?.exit();
-    if(this.rides)delete this.rides[previous];this.activity=null;this.pendingLetterStart=0;this.ui.hideActivity();this.ui.$('letter-scene').hidden=true;
+    if(this.rides&&previous!=='bike')delete this.rides[previous];this.activity=null;this.pendingLetterStart=0;this.ui.hideActivity();this.ui.$('letter-scene').hidden=true;
     if(!this.finale)this.setMode('roam');if(playSound)this.audio.effect('tap');
   }
   restoreControls(){
@@ -330,9 +335,12 @@ class IslandGame {
     }
     if(this.mode==='activity'){
       const ride=this.rides?.[this.activity];if(!ride)return;
-      const movement=this.controls.movement();const drag=this.controls.cameraDelta();this.cameraYaw-=drag.x;
-      if(this.activity==='boat')this.shot=ride.update(dt,movement);
-      if(this.activity==='balloon'){this.shot=ride.update(dt,movement,this.settings);this.ui.setHeight(this.shot?.altitude??0);if(this.shot?.completed){this.exitActivity();return;}}
+      const movement=this.controls.movement();const drag=this.controls.cameraDelta();
+      const orbit=this.activityOrbit??(this.activityOrbit={yaw:0,pitch:0,zoom:1});
+      orbit.yaw-=drag.x;orbit.pitch=clamp(orbit.pitch+drag.y,-0.75,0.9);orbit.zoom=clamp(orbit.zoom+drag.zoom,0.55,1.8);
+      if(this.activity==='boat')this.shot=ride.update(dt,movement,this.settings,orbit);
+      if(this.activity==='balloon'){this.shot=ride.update(dt,movement,this.settings,orbit);this.ui.setHeight(this.shot?.altitude??0);if(this.shot?.completed){this.exitActivity();return;}}
+      if(this.activity==='bike'){this.shot=ride.update(dt,movement,this.settings,orbit);this.ui.setHeight?.(clamp(Math.abs(this.shot?.speed??0)/9.2,0,1));}
       if(this.activity==='bench'){
         if(this.pendingLetterStart===0&&ride.active){this.pendingLetterStart=1.2;ride.update(dt,this.controls);}else if(!ride.active&&this.pendingLetterStart>0){this.pendingLetterStart-=dt;ride.update(dt,this.controls);if(this.pendingLetterStart<=0){ride.beginTyping();this.controls.setContext('menu');}}else{ride.update(dt,this.controls);}
         this.shot=ride.camera();
@@ -372,8 +380,9 @@ class IslandGame {
     this.metrics.frames++;if(now-this.lastMetric>1500){this.metrics.fps=Math.round(this.metrics.frames*1000/(now-this.lastMetric));this.metrics.frames=0;this.lastMetric=now;}
   }
   exposeDiagnostics(){
+    window.__islandDebug=this;
     window.__island=Object.freeze({
-      getState:()=>({ready:this.ready,mode:this.mode,activity:this.activity,character:this.characters?.activeId??this.save.selected,pov:this.pov,position:this.characters?.positions()??this.save.position,reaction:this.reactions?.debug()??null,personalPhotoCount:this.personalPhotos.length,realisticCharacters:this.realisticCharacters,realClips:this.actors?Object.fromEntries(Object.entries(this.actors).map(([id,a])=>[id,a.clips.map((c)=>c.name)])):{},finale:this.finale,previewing:this.previewing,photoCount:this.hearts?.cards.length??0,heartTargetDistance:Math.max(0,...(this.hearts?.cards??[]).map(card=>card.position.distanceTo(card.userData.target))),finaleElapsed:this.finaleElapsed??0,fps:this.metrics.fps,drawCalls:this.engine.renderStats.sceneCalls,triangles:this.engine.renderStats.sceneTriangles,gc:this.performance,postfx:this.engine.postfx,shadows:this.engine.shadows,ibl:this.engine.ibl,balloon:this.activity==='balloon'&&this.rides?.balloon?{x:this.rides.balloon.x,z:this.rides.balloon.z,altitude:this.rides.balloon.altitude,landing:this.rides.balloon.landing}:null,instancing:this.island?.instancing??null,render:{calls:this.engine.renderStats.sceneCalls,triangles:this.engine.renderStats.sceneTriangles,points:this.engine.renderStats.scenePoints,lines:this.engine.renderStats.sceneLines,totalCalls:this.engine.renderStats.totalCalls,totalTriangles:this.engine.renderStats.totalTriangles,postCalls:this.engine.renderStats.postCalls,postTriangles:this.engine.renderStats.postTriangles,geometries:this.engine.renderer.info.memory.geometries,textures:this.engine.renderer.info.memory.textures},rig:this.actors?Object.fromEntries(Object.entries(this.actors).map(([id,a])=>[id,{clip:a.activeAction?.getClip().name??null,time:a.activeAction?.time??0,weight:a.activeAction?.getEffectiveWeight()??0,running:a.activeAction?.isRunning()??false,tracks:a.activeAction?.getClip().tracks.length??0,position:a.holder.position.toArray(),parent:a.holder.parent?.name||a.holder.parent?.type||null,modelRotation:a.model.rotation.toArray().slice(0,3),pelvis:a.model.getObjectByName('Bip01_Pelvis')?.getWorldPosition(new THREE.Vector3()).toArray(),head:a.model.getObjectByName('Bip01_Head')?.getWorldPosition(new THREE.Vector3()).toArray(),bone:a.bones[0]&&{name:a.bones[0].name,rotation:a.bones[0].rotation.toArray().slice(0,3)}}])):{},wading:this.characters?.wading??false,externalMotion:this.characters?.externalMotion??false,camera:{position:this.engine.camera.position.toArray(),rotation:this.engine.camera.rotation.toArray().slice(0,3),fov:this.engine.camera.fov},modeDt:this.lastFrame}),
+      getState:()=>({ready:this.ready,mode:this.mode,activity:this.activity,character:this.characters?.activeId??this.save.selected,pov:this.pov,position:this.characters?.positions()??this.save.position,reaction:this.reactions?.debug()??null,personalPhotoCount:this.personalPhotos.length,realisticCharacters:this.realisticCharacters,realClips:this.actors?Object.fromEntries(Object.entries(this.actors).map(([id,a])=>[id,a.clips.map((c)=>c.name)])):{},finale:this.finale,previewing:this.previewing,photoCount:this.hearts?.cards.length??0,heartTargetDistance:Math.max(0,...(this.hearts?.cards??[]).map(card=>card.position.distanceTo(card.userData.target))),finaleElapsed:this.finaleElapsed??0,fps:this.metrics.fps,drawCalls:this.engine.renderStats.sceneCalls,triangles:this.engine.renderStats.sceneTriangles,gc:this.performance,postfx:this.engine.postfx,shadows:this.engine.shadows,ibl:this.engine.ibl,water:this.engine.water,balloon:this.activity==='balloon'&&this.rides?.balloon?{x:this.rides.balloon.x,z:this.rides.balloon.z,altitude:this.rides.balloon.altitude,landing:this.rides.balloon.landing}:null,bike:this.activity==='bike'&&this.rides?.bike?{x:this.rides.bike.state.x,z:this.rides.bike.state.z,heading:this.rides.bike.state.heading,speed:this.rides.bike.state.speed,steer:this.rides.bike.state.steer,lean:this.rides.bike.state.lean,wheelSpin:this.rides.bike.state.wheelSpin}:null,orbit:this.activityOrbit??null,instancing:this.island?.instancing??null,render:{calls:this.engine.renderStats.sceneCalls,triangles:this.engine.renderStats.sceneTriangles,points:this.engine.renderStats.scenePoints,lines:this.engine.renderStats.sceneLines,totalCalls:this.engine.renderStats.totalCalls,totalTriangles:this.engine.renderStats.totalTriangles,postCalls:this.engine.renderStats.postCalls,postTriangles:this.engine.renderStats.postTriangles,geometries:this.engine.renderer.info.memory.geometries,textures:this.engine.renderer.info.memory.textures},rig:this.actors?Object.fromEntries(Object.entries(this.actors).map(([id,a])=>[id,{clip:a.activeAction?.getClip().name??null,time:a.activeAction?.time??0,weight:a.activeAction?.getEffectiveWeight()??0,running:a.activeAction?.isRunning()??false,tracks:a.activeAction?.getClip().tracks.length??0,position:a.holder.position.toArray(),parent:a.holder.parent?.name||a.holder.parent?.type||null,modelRotation:a.model.rotation.toArray().slice(0,3),pelvis:a.model.getObjectByName('Bip01_Pelvis')?.getWorldPosition(new THREE.Vector3()).toArray(),head:a.model.getObjectByName('Bip01_Head')?.getWorldPosition(new THREE.Vector3()).toArray(),bone:a.bones[0]&&{name:a.bones[0].name,rotation:a.bones[0].rotation.toArray().slice(0,3)}}])):{},wading:this.characters?.wading??false,externalMotion:this.characters?.externalMotion??false,camera:{position:this.engine.camera.position.toArray(),rotation:this.engine.camera.rotation.toArray().slice(0,3),fov:this.engine.camera.fov},modeDt:this.lastFrame}),
     });
   }
 }

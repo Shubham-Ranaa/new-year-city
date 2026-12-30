@@ -73,7 +73,8 @@ export class Controls {
   }
   cameraDown(event){
     if(['menu','letter'].includes(this.context)||event.button!==0)return;
-    if(event.pointerType==='touch'&&event.clientX<innerWidth*0.4)return;
+    // The joystick handles its own touches and stops propagation, so any drag
+    // that reaches the canvas (mouse or touch, on any side) is a camera look.
     this.pointer={id:event.pointerId,x:event.clientX,y:event.clientY,moved:false};this.canvas.setPointerCapture?.(event.pointerId);event.preventDefault();
   }
   pointerMove(event){

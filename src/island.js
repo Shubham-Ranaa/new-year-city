@@ -223,7 +223,7 @@ function makeDance(root) {
 function makeBoat(root) {
   const boat=new THREE.Group();boat.position.set(5,-0.25,104);root.add(boat);
   const shape=new THREE.Shape();shape.moveTo(0,3.8);shape.bezierCurveTo(1.1,3,1.9,1.4,1.85,-2.6);shape.quadraticCurveTo(0,-3.05,-1.85,-2.6);shape.bezierCurveTo(-1.9,1.4,-1.1,3,0,3.8);
-  const hullGeo=new THREE.ExtrudeGeometry(shape,{depth:0.5,bevelEnabled:true,bevelSegments:1,steps:1,bevelSize:0.08,bevelThickness:0.08});hullGeo.rotateX(-Math.PI/2);
+  const hullGeo=new THREE.ExtrudeGeometry(shape,{depth:0.5,bevelEnabled:true,bevelSegments:1,steps:1,bevelSize:0.08,bevelThickness:0.08});hullGeo.rotateX(-Math.PI/2);hullGeo.rotateY(Math.PI);
   mesh(hullGeo,material('#e6d8b8',{roughness:0.4,pattern:'plaster'}),boat,0,0.4);
   box(boat,2.5,0.12,4.7,material('#7f6249',{pattern:'wood'}),0,0.77,-0.15);
   box(boat,1.9,0.55,0.36,material('#f5e7ca',{pattern:'plaster'}),0,1.03,-1.3);

@@ -9,7 +9,7 @@ export const UI_COPY = {
     'guide-title': 'Chalo, ghoomte hain.', 'help-title': 'Thodi si madad', 'settings-title': 'Hamari pasand',
     'settings-close': 'Island par wapas ↗', 'settings-title-short': 'Apna game', 'exit-photo': 'Photo mode se bahar', 'gallery-button': 'Hamari yaadein',
     'open-settings': 'Settings', 'open-help': 'Controls aur madad', 'language-label': 'Language / Bhasha',
-    'boat-guide':'Boat: joystick ya W / S speed ke liye; direction ke liye A / D.', 'balloon-guide':'Balloon: W A S D / arrows se aage–peeche aur left–right; R / Q se upar–neeche. Ya screen ke six buttons hold karo.',
+    'boat-guide':'Boat: joystick ya W / S speed ke liye; direction ke liye A / D.', 'balloon-guide':'Balloon: W A S D / arrows se aage–peeche aur left–right; R / Q se upar–neeche. Ya screen ke six buttons hold karo.', 'bike-guide':'Bicycle: W / S ya joystick se pedal aur brake; A / D se turn. Drag se camera ghoomao.',
     'memory-guide':'Hamari photos: shuffle karo', 'games-wander-guide':'WASD / arrows se chalo. Mouse drag se camera ghoomao.',
     'settings-intro':'Music, controls aur graphics — apne hisaab se.', 'guide-controls':'Chalne ke liye',
     'guide-interact':'Cheezon ke paas', 'guide-camera':'Photo mode', 'guide-pov':'Nazariya badlo',
@@ -22,7 +22,7 @@ export const UI_COPY = {
     'map-caption':'OUR LITTLE ISLAND', 'location-label':'A little island. A lifetime of us.',
     'guide-title':"Let's wander.", 'help-title':'A little help', 'settings-title':'Make it yours', 'settings-close':'Back to our island ↗',
     'settings-title-short':'Your game', 'exit-photo':'Exit photo mode', 'gallery-button':'Our memories', 'open-settings':'Settings', 'open-help':'Controls & help',
-    'language-label':'Language / Bhasha', 'boat-guide':'Boat: joystick or W / S for speed; A / D to turn.', 'balloon-guide':'Balloon: WASD / arrows for forward–back and left–right; R / Q for up–down. Or hold the six on-screen buttons.',
+    'language-label':'Language / Bhasha', 'boat-guide':'Boat: joystick or W / S for speed; A / D to turn.', 'balloon-guide':'Balloon: WASD / arrows for forward–back and left–right; R / Q for up–down. Or hold the six on-screen buttons.', 'bike-guide':'Bicycle: W / S or the joystick to pedal and brake; A / D to turn. Drag to look around.',
     'memory-guide':'Our photos: shuffle your private capture gallery', 'games-wander-guide':'Move with WASD / arrows. Drag to look around.', 'settings-intro':'Music, controls and graphics, just how you like them.',
     'guide-controls':'To move', 'guide-interact':'Nearby things', 'guide-camera':'Photo mode', 'guide-pov':'Change perspective', 'guide-keyboard':'Keyboard / camera', 'guide-touch':'Touch controls',
     'guide-note':'The camera is available anywhere. A clearly labelled Midnight preview is in Settings.', 'memory-text':'Our memories',
@@ -33,12 +33,14 @@ export const UI_COPY = {
 const ACTIVITY_COPY = {
   hi: {
     boat:['SAATH, SAMUNDAR AUR THODA SUKOON.','Duniya ruk jaane do.','Joystick ya W / S se speed, A / D se direction.','Dock par wapas'],
+    bike:['DO PEDAL, THODI SI HAWA.','Chalo thoda ghoom aayein.','Joystick ya W / S se pedal aur brake; A / D se turn. Drag se camera ghoomao.','Bicycle se utrein'],
     balloon:['SABSE PYAARA VIEW.','Upar hum dono.','Aage–peeche, left–right aur upar–neeche ke buttons dabakar hold karo. Chhodne par balloon wahin rukta hai.','Yahin land karein'],
     bench:['SHAAM, SAMUNDAR AUR KUCHH BAATEIN.','Dil ki baat, tumhare liye.','Ek letter jo main hamesha tumse kehna chahta tha.','Wapas saath chalein'],
     dance:['SIRF YE GAANA. SIRF HUM.','Ek dance, mere saath?','Koi steps yaad nahi rakhne. Bas saath raho.','Phir se ghoomte hain'],
   },
   en: {
     boat:['AFLOAT, TOGETHER.','Let the world wait.','Joystick or W / S for speed. Turn with A / D.','Return to dock'],
+    bike:['TWO PEDALS, A LITTLE BREEZE.','Shall we go for a ride?','Pedal and brake with W / S or the joystick. Turn with A / D. Drag to look around.','Step off the bicycle'],
     balloon:['OUR FAVOURITE VIEW.','Up, up & away.','Hold Forward/Back, Left/Right and Up/Down to fly. Let go and the balloon stays still.','Land here'],
     bench:['SUNSET, AND A FEW WORDS.','Words from my heart.','A letter I always meant to write.','Back to our sunset'],
     dance:['JUST THIS SONG. JUST US.','May I have this dance?','No steps to get right. Just stay a little longer.','One more wander'],
@@ -49,13 +51,13 @@ const ACTIVITY_COPY = {
 export function translateUI(lang='hi', names=CONTENT, root=document) {
   const text=UI_COPY[lang]??UI_COPY.en;
   for(const [id,value] of Object.entries(text)){
-    if(['resume','settings-title-short','settings-intro','guide-controls','guide-interact','guide-camera','guide-pov','guide-keyboard','guide-touch','guide-note','memory-text','ticket-kicker','credits','balloon-guide','boat-guide'].includes(id))continue;
+    if(['resume','settings-title-short','settings-intro','guide-controls','guide-interact','guide-camera','guide-pov','guide-keyboard','guide-touch','guide-note','memory-text','ticket-kicker','credits','balloon-guide','boat-guide','bike-guide'].includes(id))continue;
     const el=root.getElementById(id);if(el)el.textContent=value;
   }
   root.getElementById('settings-submit')?.setAttribute('aria-label',text['settings-close']);
   for(const [id,label] of [['open-settings','open-settings'],['open-help','open-help'],['gallery-button','gallery-button'],['pov-button','guide-pov']])root.getElementById(id)?.setAttribute('aria-label',text[label]??text['open-settings']);
   root.getElementById('open-help')?.setAttribute('title',text['open-help']);
-  for(const [id,selector] of [['settings-title','#settings-dialog h1'],['help-title','#help-dialog h2'],['balloon-guide','[data-travel="balloon"]'],['boat-guide','[data-travel="boat"]']]){
+  for(const [id,selector] of [['settings-title','#settings-dialog h1'],['help-title','#help-dialog h2'],['balloon-guide','[data-travel="balloon"]'],['boat-guide','[data-travel="boat"]'],['bike-guide','[data-travel="bike"]']]){
     const element=root.querySelector(selector);if(element && id.endsWith('guide'))element.title=text[id];
   }
   const settingsTitle=root.querySelector('#settings-dialog h1');if(settingsTitle)settingsTitle.textContent=text['settings-title'];

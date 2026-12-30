@@ -8,6 +8,7 @@ import {
   environmentIntensity,
   environmentSize,
 } from './environment.js';
+import { createWater } from './water.js';
 
 export const SHADOW_PROFILES = Object.freeze({
   low: Object.freeze({ mapSize: 1024 }),
@@ -18,67 +19,14 @@ export function shadowProfile(quality = 'low') {
   return { ...SHADOW_PROFILES[quality === 'high' ? 'high' : 'low'] };
 }
 
-const waterVertex = `
-  uniform float uTime;
-  varying vec2 vWorld;
-  varying vec3 vWorldPos;
-  varying float vRipple;
-  varying float vDepth;
-  void main(){
-    vec3 p=position;
-    float wave=sin(p.x*0.068+uTime*0.62)*0.12+cos(p.y*0.087-uTime*0.51)*0.10+sin((p.x+p.y)*0.12+uTime)*0.035;
-    p.z=wave;
-    vec4 world=modelMatrix*vec4(p,1.0);
-    vec4 mv=viewMatrix*world;
-    vWorld=world.xz; vWorldPos=world.xyz; vRipple=wave; vDepth=-mv.z;
-    gl_Position=projectionMatrix*mv;
+/** `?water=legacy` renders the previous ripple-only ocean (used for A/B checks/fallback). */
+export function requestedWaterMode(search = typeof location !== 'undefined' ? location.search : '') {
+  try {
+    return new URLSearchParams(search).get('water') === 'legacy' ? 'legacy' : 'auto';
+  } catch {
+    return 'auto';
   }
-`;
-const waterFragment = `
-  uniform float uTime;
-  uniform float uNight;
-  uniform vec3 uFog;
-  uniform vec3 uSunDir;
-  varying vec2 vWorld;
-  varying vec3 vWorldPos;
-  varying float vRipple;
-  varying float vDepth;
-  void main(){
-    float broken=sin(vWorld.x*0.055+uTime*0.13)*sin(vWorld.y*0.17)*0.5+0.5;
-    float sunsetBand=exp(-pow((vWorld.x+64.0)/21.0,2.0));
-    float lightTrail=pow(max(0.0,sin(vWorld.y*1.4+vRipple*25.0)),15.0)*sunsetBand;
-    vec3 deep=mix(vec3(0.055,0.19,0.26),vec3(0.023,0.071,0.15),uNight);
-    vec3 nearColor=mix(vec3(0.15,0.31,0.35),vec3(0.065,0.14,0.23),uNight);
-    vec3 color=mix(deep,nearColor,clamp(vRipple*1.8+0.36,0.0,1.0));
-    color+=vec3(0.74,0.35,0.18)*lightTrail*(0.19+broken*0.14)*(1.0-uNight*0.55);
-    vec2 delta=vWorld-vec2(0.0,0.0);
-    float angle=atan(delta.y,delta.x);
-    float shore=length(delta)+sin(angle*9.0)*1.4+sin(angle*5.0)*2.0-106.0;
-    float foam=(1.0-smoothstep(0.0,1.45,abs(shore)))*0.11;
-    color+=vec3(0.61,0.72,0.73)*foam;
-
-    // Image-based sky reflection: Fresnel-weighted reflection of the procedural
-    // sunset/cloud palette plus a soft sun glint, so the ocean mirrors the sky.
-    vec3 waterN=normalize(vec3(
-      sin(vWorld.x*0.5+uTime*0.9)*0.05+sin(vWorld.x*0.12+uTime*0.5)*0.09,
-      1.0,
-      cos(vWorld.y*0.42-uTime*0.8)*0.05));
-    vec3 viewDir=normalize(cameraPosition-vWorldPos);
-    vec3 reflDir=reflect(-viewDir,waterN);
-    vec3 zenithSky=mix(vec3(0.095,0.225,0.385),vec3(0.012,0.032,0.086),uNight);
-    vec3 horizonSky=mix(vec3(0.82,0.39,0.26),vec3(0.15,0.23,0.37),uNight);
-    vec3 skyRef=mix(horizonSky,zenithSky,smoothstep(0.0,0.55,reflDir.y));
-    float sunAlign=max(dot(reflDir,uSunDir),0.0);
-    skyRef+=vec3(1.0,0.62,0.34)*(pow(sunAlign,32.0)*1.5+pow(sunAlign,4.0)*0.16)*(1.0-uNight*0.55);
-    float fresnel=0.035+0.84*pow(1.0-clamp(dot(viewDir,waterN),0.0,1.0),4.5);
-    color=mix(color,skyRef,clamp(fresnel,0.0,0.82));
-
-    float fog=1.0-exp(-vDepth*0.0012);
-    color=mix(color,uFog,clamp(fog,0.0,0.97));
-    // Match the display-referred water palette after OutputPass tone mapping.
-    gl_FragColor=vec4(pow(clamp(color,0.0,1.0),vec3(2.2)),0.96);
-  }
-`;
+}
 
 export function createScene(container, settings) {
   const scene = new THREE.Scene();
@@ -153,25 +101,20 @@ export function createScene(container, settings) {
   const stars = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: '#ffe3ca', size: 0.9, transparent: true, opacity: 0.65, depthWrite: false, fog: false }));
   scene.add(stars);
 
-  const waterMaterial = new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 }, uNight: { value: ENVIRONMENT_NIGHT }, uFog: { value: new THREE.Color('#66727e') },
-      uSunDir: { value: SKY_SUN_DIRECTION },
-    },
-    vertexShader: waterVertex, fragmentShader: waterFragment, transparent: false,
+  // Ocean: Gerstner waves + planar reflection + flow-map foam (or legacy ripple).
+  const waterMode = requestedWaterMode();
+  const water = createWater({
+    renderer, scene, camera, quality: settings.quality, mode: waterMode,
+    width: innerWidth, height: innerHeight,
   });
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600, 140, 140), waterMaterial);
-  water.rotation.x = -Math.PI / 2;
-  water.position.y = -0.6;
-  scene.add(water);
+  const waterMaterial = water.material;
+  const waterUniforms = water.uniforms;
 
   let night = ENVIRONMENT_NIGHT;
   const fogDay = new THREE.Color('#66727e');
   const fogNight = new THREE.Color('#172d48');
   const sunDay = new THREE.Color('#ffd3a4');
   const sunNight = new THREE.Color('#b3c4ef');
-  const waterGeoHigh = water.geometry;
-  const waterGeoLow = new THREE.PlaneGeometry(1600, 1600, 55, 55);
 
   const initialPixelRatio = Math.min(devicePixelRatio || 1, settings.quality === 'high' ? 2 : 1.5);
   const post = createPostFX(renderer, scene, camera, {
@@ -189,7 +132,6 @@ export function createScene(container, settings) {
     const shadow = shadowProfile(quality);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    water.geometry = quality === 'high' ? waterGeoHigh : waterGeoLow;
     sun.castShadow = true;
     if (sun.shadow.mapSize.x !== shadow.mapSize) {
       sun.shadow.mapSize.set(shadow.mapSize, shadow.mapSize);
@@ -199,6 +141,7 @@ export function createScene(container, settings) {
     shadows.mapSize = shadow.mapSize;
     shadows.quality = quality;
     post?.setQuality(quality);
+    water.setQuality(quality);
     resize();
   }
   function resize() {
@@ -206,6 +149,7 @@ export function createScene(container, settings) {
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
     post?.setSize(innerWidth, innerHeight, renderer.getPixelRatio());
+    water.setSize(innerWidth, innerHeight);
   }
   const observer = new ResizeObserver(resize);
   observer.observe(container);
@@ -215,7 +159,13 @@ export function createScene(container, settings) {
   const postfx = post ? post.diagnostics() : { enabled: false, reason: 'hdr-unsupported', passes: 0 };
   const engine = {
     scene, camera, renderer, resize, applyQuality, renderStats, postfx, shadows, ibl,
+    get water() { return water.diagnostics(); },
+    get waterUniforms() { return waterUniforms; },
     render(deltaTime = 0) {
+      // Planar reflection is rendered before the beauty/post chain; info resets
+      // afterwards so draw-call statistics still describe the main scene pass.
+      camera.updateMatrixWorld();
+      water.updateReflection();
       if (post) {
         Object.assign(renderStats, post.render(deltaTime));
         Object.assign(postfx, post.diagnostics());
@@ -232,8 +182,8 @@ export function createScene(container, settings) {
     update(dt, elapsed, targetNight = 0.55, reducedMotion = false) {
       night = THREE.MathUtils.lerp(night, targetNight, Math.min(1, dt * 0.12));
       skyMaterial.uniforms.uNight.value = night;
-      waterMaterial.uniforms.uNight.value = night;
-      waterMaterial.uniforms.uTime.value = reducedMotion ? 1 : elapsed;
+      waterUniforms.uNight.value = night;
+      waterUniforms.uTime.value = reducedMotion ? 0.35 : elapsed;
       sunDisk.material.opacity = Math.max(0.03, (1 - night) * 1.15);
       stars.material.opacity = 0.2 + night * 0.65;
       sun.color.copy(sunDay).lerp(sunNight, night);
@@ -248,10 +198,13 @@ export function createScene(container, settings) {
         ibl.night = night;
       }
       scene.fog.color.copy(fogDay).lerp(fogNight, night);
-      waterMaterial.uniforms.uFog.value.copy(scene.fog.color);
+      waterUniforms.uFog.value.copy(scene.fog.color);
       stars.rotation.y = reducedMotion ? 0 : elapsed * 0.0007;
     },
-    dispose() { observer.disconnect(); renderer.setAnimationLoop(null); post?.dispose(); environment?.target.dispose(); renderer.dispose(); },
+    dispose() {
+      observer.disconnect(); renderer.setAnimationLoop(null); post?.dispose();
+      water.dispose(); environment?.target.dispose(); renderer.dispose();
+    },
   };
   return engine;
 }

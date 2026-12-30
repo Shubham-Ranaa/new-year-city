@@ -76,7 +76,7 @@ export class BalloonRide {
     return 'lowered';
   }
 
-  update(dt, movement = {}, settings = {}) {
+  update(dt, movement = {}, settings = {}, orbit = {}) {
     this.elapsed += dt;
     this.settings = settings;
     const vertical = clamp(Number(movement.vertical) || 0, -1, 1);
@@ -95,9 +95,21 @@ export class BalloonRide {
       this.exit();
       return { completed: true };
     }
+    // Free-look orbit around the balloon: starts at the classic (+17, +21) view
+    // and drag can circle all the way around while flying.
+    const baseYaw = Math.atan2(CAMERA_OFFSET.x, CAMERA_OFFSET.z);
+    const basePitch = Math.atan2(1.7 - 4, VIEW_LENGTH);
+    const yaw = baseYaw + (Number.isFinite(orbit.yaw) ? orbit.yaw : 0);
+    const pitch = clamp(basePitch + (Number.isFinite(orbit.pitch) ? orbit.pitch : 0), -0.45, 1.2);
+    const zoom = clamp(Number.isFinite(orbit.zoom) ? orbit.zoom : 1, 0.55, 1.8);
+    const distance = Math.hypot(VIEW_LENGTH, 4 - 1.7) * zoom;
+    const target = new THREE.Vector3(this.x, this.altitude + 4, this.z);
+    const position = target.clone().add(
+      new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(distance),
+    );
     return {
-      position: new THREE.Vector3(this.x + CAMERA_OFFSET.x, this.altitude + 1.7, this.z + CAMERA_OFFSET.z),
-      target: new THREE.Vector3(this.x, this.altitude + 4, this.z),
+      position,
+      target,
       fov: 52,
       altitude: this.altitude / BALLOON_BOUNDS.maxAltitude,
     };

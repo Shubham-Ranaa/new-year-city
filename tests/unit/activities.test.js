@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { countdownState, MidnightClock, kolkataParts } from '../../src/tower.js';
-import { stepBoat } from '../../src/boat.js';
+import { stepBoat, BOAT_WATER } from '../../src/boat.js';
 import { heartLayout, validatePhotoManifest } from '../../src/heartPhotos.js';
 
 describe('midnight clock', () => {
@@ -41,6 +41,46 @@ describe('boat geometry and provider gallery filtering', () => {
     let far = start;
     for (let i = 0; i < 200; i++) far = stepBoat(far, { x: 0, y: -1 }, 0.1);
     expect(Math.hypot(far.x-5, far.z-100)).toBeLessThanOrEqual(42.001);
+  });
+  it('turns to the helm side: right input swings right of the chase camera', () => {
+    const start = { x: 5, z: 104, heading: 0, speed: 4 };
+    const straight = stepBoat(start, { x: 0, y: 0 }, 0.4);
+    const right = stepBoat(start, { x: 1, y: 0 }, 0.4);
+    const left = stepBoat(start, { x: -1, y: 0 }, 0.4);
+    // Camera sits behind the boat looking along +z; screen right is -x.
+    expect(right.heading).toBeLessThan(start.heading);
+    expect(right.x).toBeLessThan(straight.x);
+    expect(left.heading).toBeGreaterThan(start.heading);
+    expect(left.x).toBeGreaterThan(straight.x);
+  });
+  it('keeps the hull in the water ring and never sails onto the island', () => {
+    let coming = { x: 30, z: 126, heading: Math.PI, speed: 6 };
+    for (let i = 0; i < 80; i += 1) coming = stepBoat(coming, { x: 0, y: -1 }, 0.1);
+    expect(Math.hypot(coming.x, coming.z)).toBeGreaterThanOrEqual(BOAT_WATER.minRadius - 1e-6);
+    expect(coming.z).toBeGreaterThan(106);
+    // Steering along the beach slides around it instead of crossing the sand.
+    let shoreHug = { x: 112, z: 0, heading: -Math.PI / 2, speed: 5 };
+    for (let i = 0; i < 120; i += 1) shoreHug = stepBoat(shoreHug, { x: 0, y: -1 }, 0.1);
+    expect(Math.hypot(shoreHug.x, shoreHug.z)).toBeGreaterThanOrEqual(BOAT_WATER.minRadius - 1e-6);
+    // Sailing across the shore from the side is blocked too.
+    let sideways = { x: 60, z: 96, heading: -Math.PI / 2, speed: 6 };
+    for (let i = 0; i < 80; i += 1) sideways = stepBoat(sideways, { x: 0, y: -1 }, 0.1);
+    expect(Math.hypot(sideways.x, sideways.z)).toBeGreaterThanOrEqual(BOAT_WATER.minRadius - 1e-6);
+    // The far sea limit still holds.
+    let outward = { x: 5, z: 104, heading: 0, speed: 6 };
+    for (let i = 0; i < 120; i += 1) outward = stepBoat(outward, { x: 0, y: -1 }, 0.1);
+    expect(Math.hypot(outward.x, outward.z)).toBeLessThanOrEqual(BOAT_WATER.maxRadius + 1e-6);
+  });
+  it('can leave the dock bay into open water and come back to it', () => {
+    let leaving = { x: 5, z: 104, heading: 0, speed: 0 };
+    for (let i = 0; i < 50; i += 1) leaving = stepBoat(leaving, { x: 0, y: -1 }, 0.1);
+    expect(Math.hypot(leaving.x, leaving.z)).toBeGreaterThan(BOAT_WATER.minRadius);
+    expect(leaving.z).toBeGreaterThan(114);
+    let returning = { x: 5, z: 121, heading: Math.PI, speed: 3 };
+    for (let i = 0; i < 60; i += 1) returning = stepBoat(returning, { x: 0, y: -1 }, 0.1);
+    expect(Math.abs(returning.x - 5)).toBeLessThan(0.01);
+    expect(returning.z).toBeGreaterThan(100);
+    expect(returning.z).toBeLessThan(105);
   });
   it('accepts only a finite number of curated local photos', () => {
     const valid = validatePhotoManifest([{ src: '/photos/us.jpg', alt: 'Us ♡' }, { src: '/photos/us.jpg' }, { src: 'https://tracker.invalid/a.jpg' }, { src: '/photos/../secret.jpg' }]);

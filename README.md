@@ -116,6 +116,20 @@ Tests cover pure world geometry, actual clock/letter/balloon/boat timing helpers
 
 `window.__island.getState().ibl` reports `{ enabled, source, size, intensity, night, prefiltered }`. Verify with `node scripts/verify-ibl.mjs` while the server is running: it captures desktop low/high + mobile screenshots, a tilted sky-facing shot, and pixel-diffs them against the pre-IBL AO screenshots.
 
+### Gerstner ocean, planar reflection and flow-map foam
+
+The ocean (`src/water.js`) is a living surface on both mobile and desktop:
+
+- **Gerstner (trochoidal) waves:** layered long swell trains (190 m / 120 m / 78 m, plus a 52 m train on high) displace the ocean vertically *and* horizontally with analytic normals. The sea is a **polar disc** — dense rings near the island and progressively coarser rings toward the horizon (low: 96×64, high: 144×84, ~12k/24k triangles) so the wavelengths stay well sampled without a huge uniform grid. Wave amplitudes stay below the beach ring so the shoreline never floods. Toggle with `?water=legacy` to compare against the previous ripple-only shader.
+- **Planar reflection:** before each frame the scene is rendered from a mirrored camera across the water plane (oblique near-plane clip, HDR half-float target). The ocean samples that reflection projectively with a soft 4-tap blur, wave-normal distortion and Fresnel weighting, so the town, sunset sky, lamps and fireworks mirror in the water. The reflection pass runs through the normal renderer (including its shadow pass) — suppressing shadow-map updates during the mirror pass once caused materials to compile without shadow samplers and produce sampler/texture mismatches, hiding the whole island behind failed draws. Target sizes: half-res on `low` (1024 px cap), 0.75× on `high` (1600 px cap).
+- **Flow map:** a deterministic 128² tileable flow texture (`RG` current direction, `B` foam seed) is generated at runtime. Two advected samples blend across phases for moving foam streaks; the same map drives small ripple normals.
+- **Foam + glint:** animated shoreline bands, subtle wave-crest caps streamed by the flow map, and a warm sun glint on wave facets complete the look.
+- If the reflection target cannot be created (no float render targets), the shader falls back to the analytic sky reflection so the scene still renders.
+
+`window.__island.getState().water` reports `{ mode, gerstnerWaves, planarReflection, reflectionSize, flowMap, waveAmplitude, foam, segments, quality, reflectionDraws }`. Verify with `node scripts/verify-water.mjs` while the server is running: it checks desktop low/high, mobile low and the `?water=legacy` control, then pixel-diffs the sea-facing harbour view (`test-results/water-verification.json`).
+
+**Measured (Chromium software rendering, 1024×640, low):** sea-facing harbour view, legacy vs new — **17.3% of water-region pixels changed** (mean luminance diff 7.03); scene draw calls 188 (95,924 triangles) low / 188 (107,828) high, plus ~33 reflection draws and 87 post draws. A regression found during verification: suppressing shadow-map updates inside the planar reflection pass made materials compile without shadow samplers and produced `GL_INVALID_OPERATION` sampler mismatches that hid the whole island; the reflection pass now runs through the normal renderer shadow pass and the island stays visible.
+
 ### Ambient occlusion and soft shadows
 
 Grounding and depth cues are always on for both mobile and desktop:

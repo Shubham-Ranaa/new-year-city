@@ -15,6 +15,7 @@ export const SPOTS = Object.freeze({
   boat: { x: 4.3, z: 100, label: 'The Little Harbour', prompt: 'Board our boat', action: 'boat' },
   bench: { x: -14, z: 86, label: 'The Sunset Bench', prompt: 'Sit & read our letter', action: 'bench' },
   balloon: { x: -34, z: 16, label: 'Up, Up & Away', prompt: 'Board our balloon', action: 'balloon' },
+  bike: { x: 0, z: 46, label: 'The Little Bicycle', prompt: 'Ride our bicycle', action: 'bike', radius: 4.6 },
 });
 
 export const COPY = {
