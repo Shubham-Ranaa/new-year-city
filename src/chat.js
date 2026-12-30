@@ -156,6 +156,7 @@ export class ChatSystem {
     this.messages = [];
     this.queue = [];
     this.bubbles = new Set();
+    this.bubbleOrder = 0;
     this.sequence = 0;
     this.messagesSeen = 0;
     this.elapsed = 0;
@@ -302,28 +303,64 @@ export class ChatSystem {
     node.style.left = `${point.x.toFixed(1)}px`;
     node.style.top = `${point.y.toFixed(1)}px`;
     this.layer.append(node);
-    this.typingBubble = { node, actorId, ttl: Infinity, typing: true };
+    this.typingBubble = { node, actorId, ttl: Infinity, typing: true, order: ++this.bubbleOrder };
     this.bubbles.add(this.typingBubble);
+    this.layoutBubbles();
   }
 
   updateBubbles(dt) {
     for (const bubble of [...this.bubbles]) {
-      if (!bubble.typing) {
-        bubble.ttl -= dt;
-        if (bubble.ttl <= 0) {
-          bubble.node.remove();
-          this.bubbles.delete(bubble);
-          continue;
-        }
+      if (bubble.typing) continue;
+      bubble.ttl -= dt;
+      if (bubble.ttl <= 0) {
+        bubble.node.remove();
+        this.bubbles.delete(bubble);
       }
+    }
+    this.layoutBubbles();
+  }
+
+  /**
+   * Keep floating bubbles off each other: per speaker the newest sits right above the head and
+   * older lines stack upward; bubbles of the two people standing close together also never overlap.
+   * Bubbles use `translate(-50%, -100%)`, so `top` is the bottom edge of the bubble.
+   */
+  layoutBubbles() {
+    const items = [];
+    for (const bubble of this.bubbles) {
       const point = this.headScreen(bubble.actorId);
       if (!point) {
         bubble.node.style.opacity = '0';
         continue;
       }
-      bubble.node.style.left = `${point.x.toFixed(1)}px`;
-      bubble.node.style.top = `${point.y.toFixed(1)}px`;
+      const width = bubble.node.offsetWidth || 130;
+      const height = bubble.node.offsetHeight || (bubble.typing ? 20 : 30);
+      const bottom = point.y - 4;
       bubble.node.style.opacity = bubble.typing ? '' : String(Math.min(1, Math.max(0, bubble.ttl / 0.35)));
+      items.push({ bubble, x: point.x, bottom, width, height, order: bubble.order ?? 0 });
+    }
+    // Newest first so the latest words always stay nearest their speaker and old lines make room.
+    items.sort((a, b) => b.order - a.order);
+    const gap = 4;
+    const placed = [];
+    for (const item of items) {
+      const sameActor = placed.filter((other) => other.item.bubble.actorId === item.bubble.actorId);
+      // Same speaker: stack above the previous bubble of that speaker.
+      const above = sameActor[0];
+      if (above) item.bottom = above.top - gap;
+      // Anyone on screen (the other person standing close by): slide up until clear.
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        const top = item.bottom - item.height;
+        const left = item.x - item.width / 2;
+        const hit = placed.find((other) => left < other.left + other.width && left + item.width > other.left && top < other.bottom && item.bottom > other.top);
+        if (!hit) break;
+        item.bottom = hit.top - gap;
+      }
+      placed.push({ item, left: item.x - item.width / 2, top: item.bottom - item.height, width: item.width, height: item.height, bottom: item.bottom });
+    }
+    for (const { bubble, x, bottom } of items) {
+      bubble.node.style.left = `${x.toFixed(1)}px`;
+      bubble.node.style.top = `${bottom.toFixed(1)}px`;
     }
   }
 
@@ -359,7 +396,7 @@ export class ChatSystem {
     node.style.left = `${point.x.toFixed(1)}px`;
     node.style.top = `${point.y.toFixed(1)}px`;
     this.layer.append(node);
-    const bubble = { node, actorId, ttl: CHAT_TIMING.bubbleLife, typing: false };
+    const bubble = { node, actorId, ttl: CHAT_TIMING.bubbleLife, typing: false, order: ++this.bubbleOrder };
     this.bubbles.add(bubble);
     while (this.bubbles.size > CHAT_LIMITS.bubbles) {
       const oldest = [...this.bubbles].find((item) => !item.typing) ?? this.bubbles.values().next().value;
@@ -367,6 +404,7 @@ export class ChatSystem {
       this.bubbles.delete(oldest);
       if (oldest === this.typingBubble) this.typingBubble = null;
     }
+    this.layoutBubbles();
     return node;
   }
 

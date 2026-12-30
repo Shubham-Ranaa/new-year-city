@@ -187,6 +187,35 @@ describe('live chat exchange between both people', () => {
     expect(system.debug().count).toBe(3);
   });
 
+  it('stacks floating bubbles so they never overlap on screen', () => {
+    const { system } = makeSystem('girl');
+    system.headScreen = (id) => (id === 'girl' ? { x: 200, y: 200 } : { x: 216, y: 204 });
+    const bubble = (actorId, order, width, height) => ({ node: { style: {}, offsetWidth: width, offsetHeight: height }, actorId, ttl: 3, typing: false, order });
+    const girlOlder = bubble('girl', 1, 160, 30);
+    const girlNewer = bubble('girl', 2, 160, 40);
+    const boyTyping = bubble('boy', 3, 40, 20);
+    system.bubbles.add(girlOlder);
+    system.bubbles.add(girlNewer);
+    system.bubbles.add(boyTyping);
+    system.updateBubbles(0);
+    const rect = ({ node }) => {
+      const bottom = parseFloat(node.style.top);
+      const x = parseFloat(node.style.left);
+      return { left: x - node.offsetWidth / 2, right: x + node.offsetWidth / 2, bottom, top: bottom - node.offsetHeight };
+    };
+    const rects = [girlOlder, girlNewer, boyTyping].map(rect);
+    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    expect(overlaps(rects[0], rects[1])).toBe(false);
+    expect(overlaps(rects[0], rects[2])).toBe(false);
+    expect(overlaps(rects[1], rects[2])).toBe(false);
+    // The newest bubble stays nearest its speaker; older lines and the person standing close by sit above it.
+    expect(rects[2].bottom).toBe(200);
+    expect(rects[1].bottom).toBe(rects[2].top - 4);
+    expect(rects[0].bottom).toBe(rects[1].top - 4);
+    // Bubbles of the same speaker stack cleanly above one another.
+    expect(rects[0].bottom).toBeLessThanOrEqual(rects[1].top - 4);
+  });
+
   it('ignores blank messages and caps stored history', () => {
     const { system, ui } = makeSystem('girl');
     expect(system.send('')).toBeNull();

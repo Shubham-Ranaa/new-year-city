@@ -9,6 +9,7 @@ import {
   environmentSize,
 } from './environment.js';
 import { createWater } from './water.js';
+import { createAtmosphere, requestedAtmosphereMode, sunScreenState } from './atmosphere.js';
 
 export const SHADOW_PROFILES = Object.freeze({
   low: Object.freeze({ mapSize: 1024 }),
@@ -110,6 +111,12 @@ export function createScene(container, settings) {
   const waterMaterial = water.material;
   const waterUniforms = water.uniforms;
 
+  // Atmosphere: lamp halos + shoreline mist (3D layers) and god-ray settings;
+  // the god-rays pass itself lives in postfx and receives the sun position each frame.
+  const atmosphere = createAtmosphere({
+    scene, camera, quality: settings.quality, mode: requestedAtmosphereMode(),
+  });
+
   let night = ENVIRONMENT_NIGHT;
   const fogDay = new THREE.Color('#66727e');
   const fogNight = new THREE.Color('#172d48');
@@ -142,6 +149,7 @@ export function createScene(container, settings) {
     shadows.quality = quality;
     post?.setQuality(quality);
     water.setQuality(quality);
+    atmosphere.setQuality(quality);
     resize();
   }
   function resize() {
@@ -162,12 +170,16 @@ export function createScene(container, settings) {
     get night() { return night; },
     get water() { return water.diagnostics(); },
     get waterUniforms() { return waterUniforms; },
+    get atmosphere() { return atmosphere.diagnostics(); },
+    setAtmosphere(enabled) { atmosphere.setEnabled(enabled); },
     render(deltaTime = 0) {
       // Planar reflection is rendered before the beauty/post chain; info resets
       // afterwards so draw-call statistics still describe the main scene pass.
       camera.updateMatrixWorld();
       water.updateReflection();
       if (post) {
+        const sunState = sunScreenState(camera, sunDisk.position);
+        post.setGodRays({ u: sunState.u, v: sunState.v, strength: atmosphere.godRaysStrength(sunState.visible) });
         Object.assign(renderStats, post.render(deltaTime));
         Object.assign(postfx, post.diagnostics());
         return;
@@ -200,11 +212,12 @@ export function createScene(container, settings) {
       }
       scene.fog.color.copy(fogDay).lerp(fogNight, night);
       waterUniforms.uFog.value.copy(scene.fog.color);
+      atmosphere.update(dt, elapsed, night, reducedMotion);
       stars.rotation.y = reducedMotion ? 0 : elapsed * 0.0007;
     },
     dispose() {
       observer.disconnect(); renderer.setAnimationLoop(null); post?.dispose();
-      water.dispose(); environment?.target.dispose(); renderer.dispose();
+      water.dispose(); atmosphere.dispose(); environment?.target.dispose(); renderer.dispose();
     },
   };
   return engine;

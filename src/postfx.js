@@ -4,6 +4,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { ATMOSPHERE_PROFILES, GOD_RAYS_SHADER } from './atmosphere.js';
 
 /**
  * Post-processing profile for the emissive / night-glow pass.
@@ -58,7 +60,7 @@ export const AO_PROFILES = Object.freeze({
   }),
 });
 
-export const POSTFX_PASS_ORDER = Object.freeze(['render', 'ao', 'bloom', 'output']);
+export const POSTFX_PASS_ORDER = Object.freeze(['render', 'ao', 'bloom', 'godrays', 'output']);
 
 /** MSAA samples for the HDR scene target; keeps edges smooth after bypassing direct-to-screen AA. */
 export const HDR_MSAA_SAMPLES = 2;
@@ -192,8 +194,18 @@ export function createPostFX(renderer, scene, camera, { width, height, pixelRati
     render: new MeasuredScenePass(scene, camera),
     ao: aoPass,
     bloom: new UnrealBloomPass(new THREE.Vector2(safeWidth, safeHeight), profile.strength, profile.radius, profile.threshold),
+    godrays: new ShaderPass(GOD_RAYS_SHADER),
     output: new OutputPass(),
   };
+  // God-rays pass: warm screen-space shafts from the projected sun in linear HDR.
+  const initialGodRays = ATMOSPHERE_PROFILES[qualityKey(quality)].godRays;
+  passes.godrays.material.defines.SAMPLES = initialGodRays.samples;
+  passes.godrays.uniforms.uDensity.value = initialGodRays.density;
+  passes.godrays.uniforms.uDecay.value = initialGodRays.decay;
+  passes.godrays.uniforms.uThreshold.value = initialGodRays.threshold;
+  passes.godrays.uniforms.uBandTop.value = initialGodRays.bandTop;
+  passes.godrays.uniforms.uWeight.value = initialGodRays.weight;
+  passes.godrays.uniforms.uStrength.value = 0;
   for (const key of POSTFX_PASS_ORDER) composer.addPass(passes[key]);
   composer.setPixelRatio(pixelRatio);
   composer.setSize(safeWidth, safeHeight);
@@ -234,7 +246,24 @@ export function createPostFX(renderer, scene, camera, { width, height, pixelRati
       radiusExponent: nextAO.pdRadiusExponent,
       samples: nextAO.pdSamples,
     });
+    const nextGodRays = ATMOSPHERE_PROFILES[key].godRays;
+    if (passes.godrays.material.defines.SAMPLES !== nextGodRays.samples) {
+      passes.godrays.material.defines.SAMPLES = nextGodRays.samples;
+      passes.godrays.material.needsUpdate = true;
+    }
+    passes.godrays.uniforms.uDensity.value = nextGodRays.density;
+    passes.godrays.uniforms.uDecay.value = nextGodRays.decay;
+    passes.godrays.uniforms.uThreshold.value = nextGodRays.threshold;
+    passes.godrays.uniforms.uBandTop.value = nextGodRays.bandTop;
+    passes.godrays.uniforms.uWeight.value = nextGodRays.weight;
     applyAOSize();
+  }
+
+  /** Update the sun position (screen UV) and intensity for this frame's god rays. */
+  function setGodRays({ u = 0.5, v = 0.5, strength = 0 } = {}) {
+    const g = passes.godrays;
+    g.uniforms.uSunScreen.value.set(u, v);
+    g.uniforms.uStrength.value = Math.max(0, Math.min(1, Number.isFinite(strength) ? strength : 0));
   }
 
   function setSize(nextWidth, nextHeight, nextPixelRatio) {
@@ -265,6 +294,7 @@ export function createPostFX(renderer, scene, camera, { width, height, pixelRati
   function dispose() {
     passes.ao.dispose();
     passes.bloom.dispose();
+    passes.godrays.dispose();
     passes.output.dispose();
     composer.dispose();
     hdrTarget.dispose();
@@ -289,6 +319,15 @@ export function createPostFX(renderer, scene, camera, { width, height, pixelRati
         threshold: passes.bloom.threshold,
         enabled: passes.bloom.enabled,
       },
+      godrays: {
+        enabled: passes.godrays.enabled !== false,
+        samples: passes.godrays.material.defines.SAMPLES,
+        density: passes.godrays.uniforms.uDensity.value,
+        decay: passes.godrays.uniforms.uDecay.value,
+        weight: passes.godrays.uniforms.uWeight.value,
+        strength: passes.godrays.uniforms.uStrength.value,
+        sunScreen: passes.godrays.uniforms.uSunScreen.value.toArray().map((n) => +n.toFixed(3)),
+      },
       passes: composer.passes.length,
       passOrder: [...POSTFX_PASS_ORDER],
       hdr: true,
@@ -304,6 +343,7 @@ export function createPostFX(renderer, scene, camera, { width, height, pixelRati
     render,
     setQuality,
     setSize,
+    setGodRays,
     dispose,
     diagnostics,
     get stats() { return lastStats; },

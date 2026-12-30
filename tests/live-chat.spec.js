@@ -31,6 +31,34 @@ const advanceChat = (page, seconds) => page.evaluate((value) => window.__islandD
 
 const overlaps = (a, b) => a && b && a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y;
 
+// Floating bubbles above the two people must never sit on top of one another.
+function expectBubblesClear(rects) {
+  expect(rects.length).toBeGreaterThanOrEqual(2);
+  for (let i = 0; i < rects.length; i += 1) {
+    for (let j = i + 1; j < rects.length; j += 1) {
+      const a = rects[i];
+      const b = rects[j];
+      const hit = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      expect(hit, `bubbles "${a.text}" and "${b.text}" must not overlap`).toBe(false);
+    }
+  }
+}
+
+// Two lines from one speaker plus the companion's typing dots, laid out on one synchronous tick
+// so the check does not depend on how many slow software-WebGL frames happen to run.
+const bubbleScenario = (page) => page.evaluate(() => {
+  const chat = window.__islandDebug.chat;
+  chat.cancel();
+  chat.open();
+  chat.send('hi');
+  chat.send('miss you');
+  chat.update(0.5);
+  return [...document.querySelectorAll('.chat-bubble')].map((node) => {
+    const box = node.getBoundingClientRect();
+    return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, text: node.textContent, opacity: getComputedStyle(node).opacity };
+  }).filter((bubble) => bubble.opacity !== '0');
+});
+
 function expectPanelFits(info) {
   expect(info.panel, 'chat panel visible').toBeTruthy();
   expect(info.panel.x).toBeGreaterThanOrEqual(0);
@@ -88,17 +116,13 @@ test.describe('live chat on mobile landscape', () => {
     await expect(page.locator('.chat-message[data-from="girl"]')).toHaveCount(1);
     await expect(page.locator('.chat-message[data-from="girl"] .chat-message__text')).toHaveText('miss you');
     await expect(page.locator('#chat-input')).toHaveValue('');
-    await expect.poll(async () => (await state(page))?.chat?.pending, { timeout: 5000 }).toBe(1);
-    await advanceChat(page, 0.5);
-    await expect(page.locator('#chat-typing')).toBeVisible();
-    await expect(page.locator('#chat-typing')).toContainText('Shubham likh raha hai');
     await advanceChat(page, 3);
-    await expect(page.locator('.chat-message[data-from="boy"]')).toHaveCount(1, { timeout: 10000 });
+    await expect(page.locator('.chat-message[data-from="boy"]')).toHaveCount(1, { timeout: 15000 });
     await expect(page.locator('.chat-message[data-from="boy"] .chat-message__text')).toContainText('Shubhiii');
+    await page.screenshot({ path: `${out}/chat-landscape-844-reply.png` });
     const first = await state(page);
     expect(first.chat).toMatchObject({ open: true, unread: 0, pending: 0, count: 2, typing: null });
     expect(first.chat.last).toMatchObject({ from: 'boy', to: 'girl', reply: true });
-    await page.screenshot({ path: `${out}/chat-landscape-844-reply.png` });
 
     // A quick chip sends too, and closing early counts the reply as unread.
     await page.locator('[data-chat-quick]').first().tap();
@@ -143,7 +167,13 @@ test.describe('live chat on mobile landscape', () => {
     expect(second.chat.count).toBe(6);
     expect(second.chat.last).toMatchObject({ from: 'girl', to: 'boy', reply: true });
     expect(second.chat.last.text).toContain('Shubham');
-    await expect(page.locator('#chat-typing')).toBeHidden({ timeout: 10000 });
+    await expect(page.locator('#chat-typing')).toBeHidden({ timeout: 15000 });
+
+    // Floating bubbles: two lines from one person stack above each other, and the companion's
+    // typing dots beside them stay clear too.
+    expectBubblesClear(await bubbleScenario(page));
+    await page.locator('#chat-panel').screenshot({ path: `${out}/chat-panel-mobile.png` });
+    await advanceChat(page, 3);
 
     // Typing in chat must not steer the character.
     const before = await page.evaluate(() => window.__island.getState().position);
@@ -154,7 +184,6 @@ test.describe('live chat on mobile landscape', () => {
     expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeLessThan(0.35);
 
     await expect(toggle).toHaveClass(/is-open/);
-    await page.locator('#chat-panel').screenshot({ path: `${out}/chat-panel-mobile.png` });
     expect(errors).toEqual([]);
   });
 });

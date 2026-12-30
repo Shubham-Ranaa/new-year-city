@@ -116,6 +116,19 @@ Tests cover pure world geometry, actual clock/letter/balloon/boat timing helpers
 
 `window.__island.getState().ibl` reports `{ enabled, source, size, intensity, night, prefiltered }`. Verify with `node scripts/verify-ibl.mjs` while the server is running: it captures desktop low/high + mobile screenshots, a tilted sky-facing shot, and pixel-diffs them against the pre-IBL AO screenshots.
 
+### God rays, volumetric lamp halos and shoreline mist
+
+`src/atmosphere.js` adds the air itself — rays, halos and mist — on both mobile and desktop:
+
+- **God rays (screen-space sun shafts):** a `ShaderPass` in the HDR chain between bloom and output (`render → ao → bloom → godrays → output`). Each pixel marches toward the projected sun disk, sampling scene luminance and masking the bright sunset halo (`smoothstep` threshold) while an upper band bound excludes super-bright emissive lamps so lamp heads do not paint shafts of their own. Strength follows sun visibility (fades when the sun leaves the frame, zero when behind the camera) and daylight (`0.25 + 0.75 × day`), so shafts glow at sunset and fade toward midnight. `low` uses 12 samples, `high` 24 with a wider decay/density and heavier weight.
+- **Volumetric lamp halos:** additive soft sprites at the 18 street-lamp heads and 2 dock lamps, gentle flicker, stronger as night falls.
+- **Ground mist:** large, very soft translucent sprites drifting slowly over the shoreline ring (26 low / 44 high), warm cream at sunset cooling to blue at midnight; reduced motion keeps them nearly still.
+- `?atmosphere=off` (or `engine.setAtmosphere(false)`) hides halos/mist and zeroes the god-ray strength for same-build A/B screenshots.
+
+`window.__island.getState().atmosphere` reports `{ mode, enabled, quality, night, godRays: {enabled, samples, density, decay, threshold, weight}, halos, mist }`; `postfx.godrays` adds live `strength` and `sunScreen`. Verify with `node scripts/verify-atmosphere.mjs` while the server is running (desktop low off/on diff, desktop high, mobile low; report in `test-results/atmosphere-verification.json`).
+
+**Measured (Chromium software rendering, 1024×640, low, spawn view, same-run off/on):** **4.1% of pixels changed**, mean absolute luminance diff 3.15, **4.6% pixels brighter**; god-ray strength 0.66 while the sun sits in view; 20 lamp halos + 26 mist sprites on low (44 on high). First pass (weight 1.0, halo intensity 0.6) washed the frame out (45.7% changed, 53.9% brighter) and was dialled down to the tuned values above.
+
 ### Ambient particles and reaction bursts
 
 `src/particles.js` adds four point-sprite layers (4 draw calls in total, sharing two shaders) that bring the island to life on both mobile and desktop:
